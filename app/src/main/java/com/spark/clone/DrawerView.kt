@@ -52,18 +52,18 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
 
         pill.orientation = LinearLayout.HORIZONTAL
         pill.gravity = Gravity.CENTER_VERTICAL
-        val si = GlyphView(act, GlyphView.SEARCH, 0xFF5F6368.toInt())
+        val si = GlyphView(act, GlyphView.SEARCH, 0xFF847270.toInt())
         pill.addView(si, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply {
             leftMargin = dpi(20f)
         })
         edit.hint = "Search this phone and more\u2026"
-        edit.textSize = 13.5f
+        edit.textSize = 14f
         edit.setTextColor(C.TEXT)
-        edit.setHintTextColor(0xFF4F4745.toInt())
+        edit.setHintTextColor(0xFF362F2E.toInt())
         edit.background = null
         edit.setSingleLine()
         edit.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        edit.setPadding(dpi(17.5f), 0, dpi(8f), 0)
+        edit.setPadding(dpi(15f), 0, dpi(8f), 0)
         pill.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         pill.addView(lens, LinearLayout.LayoutParams(dpi(28f), dpi(28f)).apply {
             rightMargin = dpi(21f)
@@ -145,7 +145,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
 
     fun setInsets(top: Int, bottom: Int) {
         content.setPadding(0, top + dpi(20f), 0, bottom)
-        grid.setPadding(0, 0, dpi(6f), dpi(8f))
+        grid.setPadding(dpi(8f), 0, dpi(8f), dpi(8f))
         rowCache = -1
     }
 
@@ -182,11 +182,6 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     fun applyProgress(q: Float) {
         bg.alpha = (q / 0.5f).coerceIn(0f, 1f)
         content.alpha = ((q - 0.35f) / 0.45f).coerceIn(0f, 1f)
-        val sc = 0.97f + 0.03f * q
-        content.pivotX = width / 2f
-        content.pivotY = height * 0.4f
-        content.scaleX = sc
-        content.scaleY = sc
         content.translationY = (1f - q) * act.drawerTravel
     }
 

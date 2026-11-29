@@ -107,7 +107,7 @@ class BubbleView(ctx: Context) : View(ctx) {
         styledRev = Prefs.rev
         mode = m
         iconPx = IconCache.size(context)
-        textPx = context.sp(12f * Prefs.int("font_size") / 100f)
+        textPx = context.sp(13f * Prefs.int("font_size") / 100f)
         lines = Prefs.int("label_lines")
         when (m) {
             DESK -> {
@@ -136,7 +136,7 @@ class BubbleView(ctx: Context) : View(ctx) {
     }
 
     private fun buildLayout() {
-        val w = width - context.dpi(4f)
+        val w = width - context.dpi(14f)
         if (!showLabel || label.isEmpty() || w <= 0) {
             layout = null
             return
