@@ -177,7 +177,6 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
 
     fun setLayer(type: Int) {
         content.setLayerType(type, null)
-        bg.setLayerType(type, null)
     }
 
     fun applyProgress(q: Float) {

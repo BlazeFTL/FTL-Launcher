@@ -423,7 +423,7 @@ class SettingsActivity : Activity() {
         val sp = View(this)
         body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(25f)))
         switchRow("Allow home screen rotation", "When phone is rotated", "rotation")
-        switchRow("High refresh rate", "Request the highest refresh rate supported by the display", "max_refresh") { on -> setMaxRefreshRate(on) }
+        switchRow("High refresh rate", "Keep the display at your selected maximum refresh rate while the launcher is open", "max_refresh") { on -> setMaxRefreshRate(on) }
         sliderRow("Launcher vibration intensity", "vibration", 0, 10, 1, "")
         clickRow("Hidden & Protected apps", null) { open("hidden") }
         clickRow("Restart", "Restart the launcher manually to apply any pending settings") {

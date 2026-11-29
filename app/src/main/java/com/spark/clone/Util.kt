@@ -88,23 +88,35 @@ fun Activity.setMaxRefreshRate(on: Boolean) {
     if (Build.VERSION.SDK_INT < 23) return
     try {
         val a = window.attributes
-        if (!on) {
-            if (a.preferredDisplayModeId != 0) {
-                a.preferredDisplayModeId = 0
-                window.attributes = a
+        var rate = 0f
+        if (on) {
+            val d = windowManager.defaultDisplay
+            val cur = d.mode
+            var top = 0f
+            for (m in d.supportedModes) {
+                if (m.physicalWidth == cur.physicalWidth && m.physicalHeight == cur.physicalHeight && m.refreshRate > top) top = m.refreshRate
             }
-            return
+            val cap = Settings.System.getFloat(contentResolver, "peak_refresh_rate", 0f)
+            val limit = if (cap >= 30f && cap < top) cap else top
+            for (m in d.supportedModes) {
+                if (m.physicalWidth == cur.physicalWidth && m.physicalHeight == cur.physicalHeight && m.refreshRate <= limit + 0.5f && m.refreshRate > rate) rate = m.refreshRate
+            }
         }
-        val d = windowManager.defaultDisplay
-        val cur = d.mode
-        var best = cur
-        for (m in d.supportedModes) {
-            if (m.physicalWidth == cur.physicalWidth && m.physicalHeight == cur.physicalHeight && m.refreshRate > best.refreshRate + 1f) best = m
+        var changed = false
+        if (a.preferredDisplayModeId != 0) {
+            a.preferredDisplayModeId = 0
+            changed = true
         }
-        if (a.preferredDisplayModeId != best.modeId) {
-            a.preferredDisplayModeId = best.modeId
-            window.attributes = a
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (a.preferredMinDisplayRefreshRate != rate) {
+                a.preferredMinDisplayRefreshRate = rate
+                changed = true
+            }
+        } else if (a.preferredRefreshRate != rate) {
+            a.preferredRefreshRate = rate
+            changed = true
         }
+        if (changed) window.attributes = a
     } catch (e: Throwable) {
     }
 }
