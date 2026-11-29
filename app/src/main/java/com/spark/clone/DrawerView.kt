@@ -180,9 +180,9 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     }
 
     fun applyProgress(q: Float) {
-        bg.alpha = q
-        content.alpha = (q * 2f).coerceIn(0f, 1f)
-        val sc = 0.94f + 0.06f * q
+        bg.alpha = (q / 0.5f).coerceIn(0f, 1f)
+        content.alpha = ((q - 0.35f) / 0.45f).coerceIn(0f, 1f)
+        val sc = 0.97f + 0.03f * q
         content.pivotX = width / 2f
         content.pivotY = height * 0.4f
         content.scaleX = sc

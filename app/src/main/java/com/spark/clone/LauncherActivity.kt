@@ -103,7 +103,7 @@ class LauncherActivity : Activity() {
     val drawerTravel: Float
         get() {
             val h = if (::root.isInitialized && root.height > 0) root.height else resources.displayMetrics.heightPixels
-            return maxOf(dp(260f), h * 0.5f)
+            return maxOf(dp(200f), h * 0.25f)
         }
     private var pendingAuth: ComponentName? = null
     private var pendingWidget = -1
@@ -815,7 +815,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun applyAlphas() {
-        val a = 1f - drawerProgress
+        val a = (1f - drawerProgress / 0.4f).coerceIn(0f, 1f)
         workspace.alpha = a
         hotseat.alpha = a
         dots.alpha = a
