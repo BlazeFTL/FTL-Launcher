@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.text.Layout
@@ -55,17 +56,26 @@ class BubbleView(ctx: Context) : View(ctx) {
     }
 
     var icon: Drawable? = null
+        set(v) {
+            field = v
+            iconBmp = null
+        }
     var label: CharSequence = ""
         set(v) {
+            if (field == v) return
             field = v
             buildLayout()
             invalidate()
         }
     var dot = false
         set(v) {
+            if (field == v) return
             field = v
             invalidate()
         }
+    private var iconBmp: Bitmap? = null
+    private var styledMode = -1
+    private var styledRev = -1
     private var mode = DESK
     private var showLabel = true
     private var lines = 1
@@ -84,7 +94,17 @@ class BubbleView(ctx: Context) : View(ctx) {
         isFocusable = true
     }
 
+    fun setIconBitmap(b: Bitmap) {
+        if (iconBmp === b && icon != null) return
+        icon = BitmapDrawable(context.resources, b)
+        iconBmp = b
+        invalidate()
+    }
+
     fun style(m: Int) {
+        if (styledMode == m && styledRev == Prefs.rev) return
+        styledMode = m
+        styledRev = Prefs.rev
         mode = m
         iconPx = IconCache.size(context)
         textPx = context.sp(12f * Prefs.int("font_size") / 100f)

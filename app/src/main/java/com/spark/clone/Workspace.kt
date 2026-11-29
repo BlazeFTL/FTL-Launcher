@@ -1,19 +1,18 @@
 package com.spark.clone
 
-import android.animation.ValueAnimator
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 
 class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
     val pages = ArrayList<CellLayout>()
     var page = 0
     var extra = false
-    private val slop = ViewConfiguration.get(act).scaledTouchSlop
+    private val slop = ViewConfiguration.get(act).scaledTouchSlop * 0.75f
+    private val maxFling = ViewConfiguration.get(act).scaledMaximumFlingVelocity.toFloat()
     private var downX = 0f
     private var downY = 0f
     private var downRawX = 0f
@@ -23,7 +22,7 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
     private var longFired = false
     private var lastTap = 0L
     private var vt: VelocityTracker? = null
-    private var anim: ValueAnimator? = null
+    private val spring = Spring({ scrollTo(Math.round(it), 0) }, {})
     private val longRun = Runnable {
         longFired = true
         act.showWorkspaceMenu(downRawX, downRawY)
@@ -71,21 +70,17 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
         else addTempPage()
     }
 
-    fun goTo(p: Int, animate: Boolean) {
+    fun goTo(p: Int, animate: Boolean, velocity: Float = 0f) {
         val n = p.coerceIn(0, pages.size - 1)
         page = n
-        anim?.cancel()
+        spring.cancel()
         val to = n * width
         if (!animate || width == 0) {
             scrollTo(to, 0)
             return
         }
-        anim = ValueAnimator.ofInt(scrollX, to).apply {
-            duration = 260
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { scrollTo(it.animatedValue as Int, 0) }
-            start()
-        }
+        val lim = width * 6f
+        spring.start(scrollX.toFloat(), to.toFloat(), velocity.coerceIn(-lim, lim), 360f, 1f, 0.5f, 12f)
     }
 
     override fun onMeasure(ws: Int, hs: Int) {
@@ -122,8 +117,8 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
                 downX = ev.x
                 downY = ev.y
                 startScroll = scrollX
-                dragging = anim?.isRunning == true
-                anim?.cancel()
+                dragging = spring.running
+                spring.cancel()
                 newTracker(ev)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -179,15 +174,16 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
                 removeCallbacks(longRun)
                 vt?.addMovement(ev)
                 if (dragging) {
-                    vt?.computeCurrentVelocity(1000)
+                    vt?.computeCurrentVelocity(1000, maxFling)
                     val vx = vt?.xVelocity ?: 0f
                     val cur = scrollX.toFloat() / width
+                    val fl = act.dp(220f)
                     val t = when {
-                        vx < -700f -> Math.floor(cur.toDouble()).toInt() + 1
-                        vx > 700f -> Math.ceil(cur.toDouble()).toInt() - 1
+                        vx < -fl -> Math.floor(cur.toDouble()).toInt() + 1
+                        vx > fl -> Math.ceil(cur.toDouble()).toInt() - 1
                         else -> Math.round(cur)
                     }
-                    goTo(t, true)
+                    goTo(t, true, -vx)
                 } else if (!longFired) {
                     val now = System.currentTimeMillis()
                     if (now - lastTap < 300) {

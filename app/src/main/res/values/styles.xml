@@ -4,13 +4,11 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">#EC4D44</item>
-        <item name="android:fontFamily">@font/google_sans</item>
     </style>
     <style name="SettingsTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:colorAccent">#EC4D44</item>
-        <item name="android:fontFamily">@font/google_sans</item>
     </style>
 </resources>

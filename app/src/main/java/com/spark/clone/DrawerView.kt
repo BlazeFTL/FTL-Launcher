@@ -2,7 +2,6 @@ package com.spark.clone
 
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
@@ -33,10 +32,20 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     val adapter = Adapter()
     private var all: List<AppInfo> = emptyList()
     private var query = ""
+    private var rowCache = -1
+    private val clickL = View.OnClickListener { v ->
+        val app = v.tag as? AppInfo
+        if (app != null) act.launch(app.cn, v)
+    }
+    private val longL = View.OnLongClickListener { v ->
+        val app = v.tag as? AppInfo
+        if (app != null) act.onDrawerLong(v, app)
+        true
+    }
 
     init {
         isClickable = true
-        visibility = View.GONE
+        visibility = View.INVISIBLE
         addView(bg, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         content.orientation = LinearLayout.VERTICAL
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -82,6 +91,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         grid = LayoutInflater.from(act).inflate(R.layout.drawer_grid, gridWrap, false) as GridView
         grid.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         grid.adapter = adapter
+        grid.isScrollingCacheEnabled = false
         gridWrap.addView(grid)
         thumb = ScrollThumb(act, grid)
         gridWrap.addView(thumb, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -128,6 +138,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         pill.background = rrect(Color.WHITE, r)
         lens.mono = false
         grid.numColumns = Prefs.int("drawer_cols").coerceIn(3, 8)
+        rowCache = -1
         adapter.notifyDataSetChanged()
         thumb.post { thumb.update() }
     }
@@ -135,10 +146,20 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     fun setInsets(top: Int, bottom: Int) {
         content.setPadding(0, top + dpi(20f), 0, bottom)
         grid.setPadding(0, 0, dpi(6f), dpi(8f))
+        rowCache = -1
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (h != oh && Prefs.int("drawer_rows") > 0) {
+            rowCache = -1
+            adapter.notifyDataSetChanged()
+        }
     }
 
     fun reload() {
         all = Model.visibleApps()
+        IconCache.warm(act, all.map { it.cn })
         filter()
     }
 
@@ -154,15 +175,20 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
 
     fun atTop(): Boolean = !grid.canScrollVertically(-1)
 
+    fun setLayer(type: Int) {
+        content.setLayerType(type, null)
+        bg.setLayerType(type, null)
+    }
+
     fun applyProgress(q: Float) {
         bg.alpha = q
-        content.alpha = ((q - 0.1f) / 0.9f).coerceIn(0f, 1f)
-        val sc = 0.9f + 0.1f * q
+        content.alpha = (q * 2f).coerceIn(0f, 1f)
+        val sc = 0.94f + 0.06f * q
         content.pivotX = width / 2f
-        content.pivotY = height * 0.35f
+        content.pivotY = height * 0.4f
         content.scaleX = sc
         content.scaleY = sc
-        content.translationY = (1f - q) * dp(110f)
+        content.translationY = (1f - q) * act.drawerTravel
     }
 
     fun onClosed() {
@@ -171,6 +197,11 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         val imm = act.getSystemService(InputMethodManager::class.java)
         imm.hideSoftInputFromWindow(edit.windowToken, 0)
         grid.setSelection(0)
+    }
+
+    private fun rowPx(): Int {
+        if (rowCache < 0) rowCache = rowHeightPx()
+        return rowCache
     }
 
     private fun rowHeightPx(): Int {
@@ -190,18 +221,21 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         override fun getItemId(position: Int): Long = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val v = (convertView as? BubbleView) ?: BubbleView(act)
-            v.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowHeightPx())
+            val fresh = convertView as? BubbleView
+            val v = fresh ?: BubbleView(act)
+            if (fresh == null) {
+                v.setOnClickListener(clickL)
+                v.setOnLongClickListener(longL)
+            }
+            val rh = rowPx()
+            val lp = v.layoutParams
+            if (lp == null || lp.height != rh) v.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rh)
             val app = data[position]
+            v.tag = app
             v.style(BubbleView.DARK)
-            v.icon = BitmapDrawable(act.resources, IconCache.get(act, app.cn, true))
+            v.setIconBitmap(IconCache.get(act, app.cn, true))
             v.label = app.label
             v.dot = act.hasDot(app.cn)
-            v.setOnClickListener { act.launch(app.cn, v) }
-            v.setOnLongClickListener {
-                act.onDrawerLong(v, app)
-                true
-            }
             return v
         }
     }

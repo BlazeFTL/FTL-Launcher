@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -41,6 +42,9 @@ class SettingsActivity : Activity() {
         Prefs.init(this)
         page = intent.getStringExtra("page") ?: "root"
         window.edgeToEdge(true)
+        window.navigationBarColor = 0xFFFCFAFA.toInt()
+        if (Build_SDK() >= 28) window.navigationBarDividerColor = 0xFFDCD1CF.toInt()
+        setMaxRefreshRate(Prefs.bool("max_refresh"))
         build()
     }
 
@@ -75,7 +79,7 @@ class SettingsActivity : Activity() {
         big.text = titleOf()
         big.textSize = 38f
         big.setTextColor(C.TEXT)
-        big.setPadding(dpi(25f), 0, dpi(20f), dpi(24f))
+        big.setPadding(dpi(24f), 0, dpi(20f), dpi(21f))
         header.addView(big, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         content.addView(header, LinearLayout.LayoutParams(MATCH, dpi(229f)))
         body = LinearLayout(this)
@@ -129,7 +133,7 @@ class SettingsActivity : Activity() {
     private fun Build_SDK(): Int = android.os.Build.VERSION.SDK_INT
 
     private fun applyInsets() {
-        (header.layoutParams as LinearLayout.LayoutParams).height = insetTop + dpi(184f)
+        (header.layoutParams as LinearLayout.LayoutParams).height = insetTop + dpi(179f)
         header.requestLayout()
         (toolbar.layoutParams as FrameLayout.LayoutParams).height = insetTop + dpi(62f)
         toolbar.requestLayout()
@@ -165,7 +169,7 @@ class SettingsActivity : Activity() {
         t.text = label
         t.textSize = 14f
         t.setTextColor(C.RED)
-        t.fontVariationSettings = "'wght' 500"
+        t.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         t.setPadding(dpi(25f), dpi(if (first) 40f else 30f), dpi(25f), dpi(6f))
         add(t)
     }
@@ -192,8 +196,8 @@ class SettingsActivity : Activity() {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.minimumHeight = dpi(78f)
-        row.setPadding(dpi(25f), dpi(19f), dpi(17f), dpi(19f))
+        row.minimumHeight = dpi(59f)
+        row.setPadding(dpi(25f), dpi(16f), dpi(16f), dpi(16f))
         return row
     }
 
@@ -230,12 +234,20 @@ class SettingsActivity : Activity() {
         val def = Prefs.def(key) as Int
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dpi(25f), dpi(14f), 0, dpi(8f))
+        col.setPadding(0, dpi(17f), 0, dpi(9f))
         val t = TextView(this)
         t.text = title
         t.textSize = 19f
         t.setTextColor(C.TEXT)
-        col.addView(t)
+        col.addView(t, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dpi(25f) })
+        val grp = FrameLayout(this)
+        val sl = StepSlider(this)
+        sl.lo = lo
+        sl.hi = hi
+        sl.step = step
+        sl.value = Prefs.int(key)
+        sl.isEnabled = enabled
+        grp.addView(sl, FrameLayout.LayoutParams(MATCH, dpi(36f)).apply { topMargin = dpi(18f) })
         val vr = LinearLayout(this)
         vr.orientation = LinearLayout.HORIZONTAL
         vr.gravity = Gravity.CENTER_VERTICAL
@@ -245,14 +257,8 @@ class SettingsActivity : Activity() {
         val reset = GlyphView(this, GlyphView.RESET, C.TEXT2)
         vr.addView(vt)
         vr.addView(reset, LinearLayout.LayoutParams(dpi(20f), dpi(20f)).apply { leftMargin = dpi(8f) })
-        col.addView(vr, LinearLayout.LayoutParams(WRAP, dpi(24f)))
-        val sl = StepSlider(this)
-        sl.lo = lo
-        sl.hi = hi
-        sl.step = step
-        sl.value = Prefs.int(key)
-        sl.isEnabled = enabled
-        col.addView(sl, LinearLayout.LayoutParams(MATCH, WRAP))
+        grp.addView(vr, FrameLayout.LayoutParams(WRAP, dpi(24f)).apply { leftMargin = dpi(25f) })
+        col.addView(grp, LinearLayout.LayoutParams(MATCH, dpi(54f)))
         fun upd(v: Int) {
             val d = v == def
             var s = "Value: $v$unit"
@@ -289,7 +295,7 @@ class SettingsActivity : Activity() {
     private fun rootPage() {
         val lp = { LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dpi(16f), dpi(5f), dpi(16f), dpi(5f)) } }
         val spacer = View(this)
-        body.addView(spacer, LinearLayout.LayoutParams(MATCH, dpi(24f)))
+        body.addView(spacer, LinearLayout.LayoutParams(MATCH, dpi(20f)))
         val cards = listOf(
             arrayOf("Icons", "Set icon size and more", "icons", R.drawable.ic_palette),
             arrayOf("Home screen", "Set Google now panel and more", "home", R.drawable.ic_home),
@@ -301,20 +307,21 @@ class SettingsActivity : Activity() {
             val card = LinearLayout(this)
             card.orientation = LinearLayout.HORIZONTAL
             card.gravity = Gravity.CENTER_VERTICAL
-            card.setPadding(dpi(22f), dpi(16f), dpi(22f), dpi(16f))
-            card.background = rrect(Color.WHITE, dp(18f))
+            card.minimumHeight = dpi(72f)
+            card.setPadding(dpi(26f), dpi(12f), dpi(22f), dpi(12f))
+            card.background = rippleOn(rrect(Color.WHITE, dp(12f)), rrect(Color.BLACK, dp(12f)))
             val tx = LinearLayout(this)
             tx.orientation = LinearLayout.VERTICAL
             val a = TextView(this)
             a.text = c[0] as String
-            a.textSize = 19f
-            a.setTextColor(C.TEXT)
+            a.textSize = 14f
+            a.setTextColor(0xFF272727.toInt())
             val b = TextView(this)
             b.text = c[1] as String
-            b.textSize = 15f
-            b.setTextColor(0xFF7A6B69.toInt())
+            b.textSize = 13f
+            b.setTextColor(0xFF999999.toInt())
             tx.addView(a)
-            tx.addView(b)
+            tx.addView(b, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dpi(2.5f) })
             card.addView(tx, LinearLayout.LayoutParams(0, WRAP, 1f))
             val iv = ImageView(this)
             iv.setImageResource(c[3] as Int)
@@ -329,7 +336,7 @@ class SettingsActivity : Activity() {
         val cur = Prefs.str("icon_pack")
         val curName = packs.firstOrNull { it.first == cur }?.second ?: "System default"
         val sp = View(this)
-        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(25f)))
         clickRow("Icon pack", curName) {
             val names = listOf("System default") + packs.map { it.second }
             choose("Icon pack", names) { i ->
@@ -361,7 +368,7 @@ class SettingsActivity : Activity() {
         switchRow("Add app icons to home screen", "For new apps", "add_new_icons")
         switchRow("Double tap to sleep", "Double tap on empty space for screen off", "double_tap_sleep") { on ->
             if (on && !lockServiceOn()) {
-                Toast.makeText(this, "Enable the Spark Clone accessibility service", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Enable the FTL Launcher accessibility service", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
@@ -403,7 +410,7 @@ class SettingsActivity : Activity() {
 
     private fun drawerPage() {
         val sp = View(this)
-        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(25f)))
         switchRow("App search bar", "Search bar on top of the app drawer", "drawer_search")
         switchRow("Icon labels in drawer", null, "drawer_labels")
         val rows = Prefs.int("drawer_rows")
@@ -414,8 +421,9 @@ class SettingsActivity : Activity() {
 
     private fun miscPage() {
         val sp = View(this)
-        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(25f)))
         switchRow("Allow home screen rotation", "When phone is rotated", "rotation")
+        switchRow("High refresh rate", "Request the highest refresh rate supported by the display", "max_refresh") { on -> setMaxRefreshRate(on) }
         sliderRow("Launcher vibration intensity", "vibration", 0, 10, 1, "")
         clickRow("Hidden & Protected apps", null) { open("hidden") }
         clickRow("Restart", "Restart the launcher manually to apply any pending settings") {

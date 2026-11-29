@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Spark Clone</string>
+    <string name="app_name">FTL Launcher</string>
     <string name="lock_desc">Allows the launcher to turn the screen off on double tap.</string>
 </resources>

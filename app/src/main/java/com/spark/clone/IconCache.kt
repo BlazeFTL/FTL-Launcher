@@ -15,6 +15,9 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class IconPack(val pkg: String, val res: Resources) {
     val map = HashMap<String, String>()
@@ -101,7 +104,11 @@ class IconPack(val pkg: String, val res: Resources) {
 }
 
 object IconCache {
-    private val cache = HashMap<String, Bitmap>()
+    private val caches = ConcurrentHashMap<Int, ConcurrentHashMap<ComponentName, Bitmap>>()
+    private val exec: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var gen = 0
+    @Volatile
     private var pack: IconPack? = null
     private var packName = "\u0000"
     private val THEME_BG = 0xFFF6DDD9.toInt()
@@ -114,22 +121,38 @@ object IconCache {
         if (n != packName) {
             packName = n
             pack = if (n.isEmpty()) null else IconPack.load(ctx, n)
-            cache.clear()
+            gen++
+            caches.clear()
         }
     }
 
     fun clear() {
-        cache.clear()
+        gen++
+        caches.clear()
+    }
+
+    fun warm(ctx: Context, list: List<ComponentName>) {
+        val app = ctx.applicationContext
+        exec.execute {
+            for (cn in list) {
+                try {
+                    get(app, cn, true)
+                } catch (e: Throwable) {
+                }
+            }
+        }
     }
 
     fun get(ctx: Context, cn: ComponentName, drawer: Boolean): Bitmap {
         val themed = Prefs.bool("themed_icons") && (!drawer || Prefs.bool("themed_drawer"))
         val s = size(ctx)
-        val key = cn.flattenToShortString() + "|" + (if (themed) 1 else 0) + "|" + Prefs.bool("force_mono") + "|" + s
-        val c = cache[key]
+        val variant = (s shl 2) or (if (themed) 1 else 0) or (if (Prefs.bool("force_mono")) 2 else 0)
+        val g = gen
+        val m = caches.getOrPut(variant) { ConcurrentHashMap() }
+        val c = m[cn]
         if (c != null) return c
         val b = render(ctx, cn, themed, s)
-        cache[key] = b
+        if (g == gen) m[cn] = b
         return b
     }
 

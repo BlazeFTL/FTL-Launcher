@@ -1,5 +1,6 @@
 package com.spark.clone
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -16,11 +17,11 @@ import android.view.WindowManager
 
 object C {
     val RED = 0xFFEC4D44.toInt()
-    val RED_LIGHT = 0xFFF39B94.toInt()
+    val RED_LIGHT = 0xFFF49E98.toInt()
     val TOP = 0xFFEDDFDE.toInt()
     val CARD = 0xFFFBEEEC.toInt()
     val TEXT = 0xFF1E1918.toInt()
-    val TEXT2 = 0xFF63514F.toInt()
+    val TEXT2 = 0xFF534341.toInt()
     val OFF_TRACK = 0xFF6D5A58.toInt()
     val OFF_THUMB = 0xFFF2D6D2.toInt()
     val DARK = 0xFF4A3F3E.toInt()
@@ -80,4 +81,30 @@ fun Context.hasNotifAccess(): Boolean {
 fun Context.lockServiceOn(): Boolean {
     val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
     return s.contains("$packageName/")
+}
+
+@Suppress("DEPRECATION")
+fun Activity.setMaxRefreshRate(on: Boolean) {
+    if (Build.VERSION.SDK_INT < 23) return
+    try {
+        val a = window.attributes
+        if (!on) {
+            if (a.preferredDisplayModeId != 0) {
+                a.preferredDisplayModeId = 0
+                window.attributes = a
+            }
+            return
+        }
+        val d = windowManager.defaultDisplay
+        val cur = d.mode
+        var best = cur
+        for (m in d.supportedModes) {
+            if (m.physicalWidth == cur.physicalWidth && m.physicalHeight == cur.physicalHeight && m.refreshRate > best.refreshRate + 1f) best = m
+        }
+        if (a.preferredDisplayModeId != best.modeId) {
+            a.preferredDisplayModeId = best.modeId
+            window.attributes = a
+        }
+    } catch (e: Throwable) {
+    }
 }

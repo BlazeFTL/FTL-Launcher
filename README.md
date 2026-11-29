@@ -1,7 +1,9 @@
-# Spark Clone
+# FTL Launcher
 
-Launcher clone built from screenshots. No AndroidX dependencies.
+Package: `com.blazeftl.launcher3`
 
-Build: push to GitHub. Actions builds `app/build/outputs/apk/release/*.apk` and uploads it as artifact `SparkClone-apk`.
+Standalone Android launcher modeled on Spark Launcher. No AndroidX dependencies. Uses the system font.
 
-First run: set as default Home app. Optional grants: notification access (dots, now playing), accessibility service "Spark Clone" (double tap to sleep, shake lock).
+Build: push to GitHub. Actions builds `app/build/outputs/apk/release/*.apk` and uploads it as artifact `FTLLauncher-apk`.
+
+First run: set as default Home app. Optional grants: notification access (dots, now playing), accessibility service "FTL Launcher" (double tap to sleep, shake lock).

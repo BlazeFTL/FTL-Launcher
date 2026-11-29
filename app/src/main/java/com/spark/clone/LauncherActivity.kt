@@ -1,7 +1,6 @@
 package com.spark.clone
 
 import android.animation.ArgbEvaluator
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.AlertDialog
@@ -96,7 +95,16 @@ class LauncherActivity : Activity() {
     var lastRawY = 0f
     private var pageFade = 1f
     private var seenRev = -1
-    private var drawerAnim: ValueAnimator? = null
+    private val drawerSpring = Spring({ applyDrawerProgress(it) }, { setTransitionLayers(false) })
+    private var layersOn = false
+    private var lastZoom = -1f
+    private var lastWpX = -1f
+    private var lastWpPages = -1
+    val drawerTravel: Float
+        get() {
+            val h = if (::root.isInitialized && root.height > 0) root.height else resources.displayMetrics.heightPixels
+            return maxOf(dp(260f), h * 0.5f)
+        }
     private var pendingAuth: ComponentName? = null
     private var pendingWidget = -1
     private var torch = false
@@ -154,6 +162,7 @@ class LauncherActivity : Activity() {
         host = AppWidgetHost(this, 1024)
         awm = AppWidgetManager.getInstance(this)
         window.edgeToEdge(false, !Prefs.bool("status_bar"))
+        setMaxRefreshRate(Prefs.bool("max_refresh"))
         requestedOrientation = if (Prefs.bool("rotation")) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         buildUi()
         getSystemService(LauncherApps::class.java).registerCallback(pkgCb, ui)
@@ -435,7 +444,7 @@ class LauncherActivity : Activity() {
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(cn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            val opts = if (v != null) ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle() else null
+            val opts = if (v != null) ActivityOptions.makeClipRevealAnimation(v, 0, 0, v.width, v.height).toBundle() else null
             startActivity(i, opts)
         } catch (e: Exception) {
             toast("App not available")
@@ -762,13 +771,20 @@ class LauncherActivity : Activity() {
         val token = root.windowToken ?: return
         try {
             val x: Float
+            var pages = 0
             if (!Prefs.bool("wp_scroll") || (n == 1 && Prefs.bool("single_page_center"))) {
                 x = 0.5f
             } else {
-                val pages = if (n < 3 && !Prefs.bool("short_parallax")) 3 else n
-                wm.setWallpaperOffsetSteps(1f / maxOf(pages - 1, 1), 1f)
+                pages = if (n < 3 && !Prefs.bool("short_parallax")) 3 else n
+                if (pages != lastWpPages) {
+                    wm.setWallpaperOffsetSteps(1f / maxOf(pages - 1, 1), 1f)
+                    lastWpPages = pages
+                }
                 x = if (pages <= 1) 0f else (sx.toFloat() / w) / (pages - 1)
             }
+            if (pages == 0) lastWpPages = -1
+            if (x == lastWpX) return
+            lastWpX = x
             wm.setWallpaperOffsets(token, x, 0.5f)
         } catch (e: Exception) {
         }
@@ -777,10 +793,25 @@ class LauncherActivity : Activity() {
     private fun zoomWallpaper(q: Float) {
         if (!Prefs.bool("wp_zoom")) return
         val t = root.windowToken ?: return
+        val z = q * 0.4f
+        if (z != 0f && z != 0.4f && abs(z - lastZoom) < 0.006f) return
+        lastZoom = z
         try {
-            zoomMethod?.invoke(wm, t, q * 0.4f)
+            zoomMethod?.invoke(wm, t, z)
         } catch (e: Throwable) {
         }
+    }
+
+    private fun setTransitionLayers(on: Boolean) {
+        if (layersOn == on) return
+        layersOn = on
+        val t = if (on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+        workspace.setLayerType(t, null)
+        hotseat.setLayerType(t, null)
+        quickspace.setLayerType(t, null)
+        qsb.setLayerType(t, null)
+        dots.setLayerType(t, null)
+        drawer.setLayer(t)
     }
 
     private fun applyAlphas() {
@@ -795,24 +826,23 @@ class LauncherActivity : Activity() {
     fun applyDrawerProgress(p: Float) {
         val q = p.coerceIn(0f, 1f)
         val was = drawerProgress
+        if (q == was) return
         drawerProgress = q
-        drawer.visibility = if (q > 0f) View.VISIBLE else View.GONE
+        drawer.visibility = if (q > 0f) View.VISIBLE else View.INVISIBLE
         drawer.applyProgress(q)
         applyAlphas()
         zoomWallpaper(q)
         if (q == 0f && was > 0f) drawer.onClosed()
     }
 
-    fun animateDrawer(to: Float) {
-        drawerAnim?.cancel()
-        if (drawerProgress == to) return
-        val d = abs(to - drawerProgress)
-        val a = ValueAnimator.ofFloat(drawerProgress, to)
-        a.duration = maxOf(140L, (260 * d).toLong())
-        a.interpolator = DecelerateInterpolator(1.4f)
-        a.addUpdateListener { applyDrawerProgress(it.animatedValue as Float) }
-        drawerAnim = a
-        a.start()
+    fun animateDrawer(to: Float, velocity: Float = 0f) {
+        drawerSpring.cancel()
+        if (drawerProgress == to) {
+            setTransitionLayers(false)
+            return
+        }
+        setTransitionLayers(true)
+        drawerSpring.start(drawerProgress, to, velocity, 420f, 1f, 0.0015f, 0.03f)
     }
 
     fun closeDrawer() {
@@ -827,6 +857,7 @@ class LauncherActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ::root.isInitialized) root.requestUnbufferedDispatch(ev)
         lastRawX = ev.rawX
         lastRawY = ev.rawY
         if (drag.active) {
@@ -873,7 +904,7 @@ class LauncherActivity : Activity() {
                 askedLock = true
                 AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                     .setTitle("Double tap to sleep")
-                    .setMessage("Enable the \"Spark Clone\" accessibility service so the launcher can turn the screen off.")
+                    .setMessage("Enable the \"FTL Launcher\" accessibility service so the launcher can turn the screen off.")
                     .setPositiveButton("Open settings") { _, _ ->
                         try {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -955,6 +986,8 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        setMaxRefreshRate(Prefs.bool("max_refresh"))
+        lastWpX = -1f
         if (seenRev != Prefs.rev) {
             seenRev = Prefs.rev
             applyPrefs()
@@ -982,7 +1015,8 @@ class LauncherActivity : Activity() {
             host.stopListening()
         } catch (e: Exception) {
         }
-        drawerAnim?.cancel()
+        drawerSpring.cancel()
+        setTransitionLayers(false)
         dragLayer.dismissOverlay()
         applyDrawerProgress(0f)
     }
@@ -1002,9 +1036,18 @@ class LauncherActivity : Activity() {
         private var startP = 0f
         private var swiping = false
         private var vt: VelocityTracker? = null
-        private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop
+        private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop * 0.75f
+        private val maxFling = ViewConfiguration.get(this@LauncherActivity).scaledMaximumFlingVelocity.toFloat()
 
         private fun canSwipe(): Boolean = !drag.active && dragLayer.overlay == null
+
+        private fun beginSwipe(p: Float, y: Float) {
+            swiping = true
+            startP = p
+            downY = y
+            drawerSpring.cancel()
+            setTransitionLayers(true)
+        }
 
         private fun begin(ev: MotionEvent) {
             downX = ev.x
@@ -1013,6 +1056,7 @@ class LauncherActivity : Activity() {
             vt?.recycle()
             vt = VelocityTracker.obtain()
             vt?.addMovement(ev)
+            if (drawerSpring.running) beginSwipe(drawerProgress, ev.y)
         }
 
         private fun detect(ev: MotionEvent, allowClose: Boolean) {
@@ -1020,26 +1064,34 @@ class LauncherActivity : Activity() {
             val dx = ev.x - downX
             val closed = drawerProgress == 0f
             val open = drawerProgress == 1f
-            if (closed && -dy > slop * 1.3f && -dy > abs(dx) * 1.5f) {
-                swiping = true
-                startP = 0f
-                downY = ev.y
+            if (closed && -dy > slop * 1.3f && -dy > abs(dx) * 1.35f) {
+                beginSwipe(0f, ev.y)
             } else if (allowClose && open && dy > slop && dy > abs(dx) * 1.5f && drawer.atTop()) {
-                swiping = true
-                startP = 1f
-                downY = ev.y
+                beginSwipe(1f, ev.y)
             }
         }
 
         private fun finishSwipe() {
-            val v = vt
             var vy = 0f
+            val v = vt
             if (v != null) {
-                v.computeCurrentVelocity(1000)
+                v.computeCurrentVelocity(1000, maxFling)
                 vy = v.yVelocity
             }
-            val to = if (vy < -900f) 1f else if (vy > 900f) 0f else if (drawerProgress > 0.45f) 1f else 0f
-            animateDrawer(to)
+            val fl = dp(240f)
+            val q = drawerProgress
+            val to = when {
+                vy < -fl -> 1f
+                vy > fl -> 0f
+                startP < 0.5f -> if (q > 0.4f) 1f else 0f
+                else -> if (q < 0.6f) 0f else 1f
+            }
+            animateDrawer(to, -vy / drawerTravel)
+        }
+
+        private fun release() {
+            vt?.recycle()
+            vt = null
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -1050,9 +1102,9 @@ class LauncherActivity : Activity() {
                     if (!swiping) {
                         vt?.addMovement(ev)
                         detect(ev, true)
-                        if (swiping) drawerAnim?.cancel()
                     }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (!swiping) release()
             }
             return swiping
         }
@@ -1061,23 +1113,19 @@ class LauncherActivity : Activity() {
             if (!canSwipe() && !swiping) return false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    begin(ev)
-                    return drawerProgress == 0f
+                    if (!swiping) begin(ev)
+                    return swiping || drawerProgress == 0f
                 }
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(ev)
-                    if (!swiping) {
-                        detect(ev, false)
-                        if (swiping) drawerAnim?.cancel()
-                    }
-                    if (swiping) applyDrawerProgress(startP - (ev.y - downY) / (height * 0.5f))
+                    if (!swiping) detect(ev, false)
+                    if (swiping) applyDrawerProgress(startP - (ev.y - downY) / drawerTravel)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     vt?.addMovement(ev)
                     if (swiping) finishSwipe()
                     swiping = false
-                    vt?.recycle()
-                    vt = null
+                    release()
                 }
             }
             return swiping

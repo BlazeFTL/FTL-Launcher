@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SparkClone"
+rootProject.name = "FTLLauncher"
 include(":app")

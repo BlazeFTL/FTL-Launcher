@@ -43,12 +43,22 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         p.strokeWidth = s * 0.09f
         when (kind) {
             BACK -> {
+                val ax = s * 0.28f
+                val ay = s * 0.5f
+                val tx = s * 0.7f
+                val ty = s * 0.255f
+                val bx = s * 0.7f
+                val by = s * 0.745f
+                val k = 0.24f
                 val path = Path()
-                path.moveTo(s * 0.74f, s * 0.2f)
-                path.lineTo(s * 0.24f, s * 0.5f)
-                path.lineTo(s * 0.74f, s * 0.8f)
+                path.moveTo(ax + (bx - ax) * k, ay + (by - ay) * k)
+                path.quadTo(ax, ay, ax + (tx - ax) * k, ay + (ty - ay) * k)
+                path.lineTo(tx + (ax - tx) * k, ty + (ay - ty) * k)
+                path.quadTo(tx, ty, tx + (bx - tx) * k, ty + (by - ty) * k)
+                path.lineTo(bx + (tx - bx) * k, by + (ty - by) * k)
+                path.quadTo(bx, by, bx + (ax - bx) * k, by + (ay - by) * k)
                 path.close()
-                p.strokeWidth = s * 0.1f
+                p.strokeWidth = s * 0.068f
                 c.drawPath(path, p)
             }
             SEARCH -> {
@@ -246,7 +256,8 @@ class StepSlider(ctx: Context) : View(ctx) {
     private var dragging = false
 
     override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(w), dpi(48f))
+        val hh = if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) MeasureSpec.getSize(h) else dpi(40f)
+        setMeasuredDimension(MeasureSpec.getSize(w), hh)
     }
 
     private fun trackL(): Float = dp(65.5f)
@@ -275,7 +286,7 @@ class StepSlider(ctx: Context) : View(ctx) {
         p.style = Paint.Style.STROKE
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = dp(1.8f)
-        p.color = Color.WHITE
+        p.color = C.CARD
         val a = dp(4.5f)
         c.drawLine(cx - a, cy, cx + a, cy, p)
         if (plus) c.drawLine(cx, cy - a, cx, cy + a, p)
