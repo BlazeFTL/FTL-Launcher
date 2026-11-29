@@ -842,7 +842,7 @@ class LauncherActivity : Activity() {
             return
         }
         setTransitionLayers(true)
-        drawerSpring.start(drawerProgress, to, velocity, 420f, 1f, 0.0015f, 0.03f)
+        drawerSpring.start(drawerProgress, to, velocity, 2000f, 1f, 0.002f, 0.05f)
     }
 
     fun closeDrawer() {
