@@ -1,0 +1,478 @@
+package com.spark.clone
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+    private var page = "root"
+    private lateinit var scroll: ScrollView
+    private lateinit var header: FrameLayout
+    private lateinit var body: LinearLayout
+    private lateinit var toolbar: FrameLayout
+    private lateinit var mask: CornerMask
+    private lateinit var small: TextView
+    private lateinit var back: GlyphView
+    private var insetTop = 0
+    private var insetBottom = 0
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Prefs.init(this)
+        page = intent.getStringExtra("page") ?: "root"
+        window.edgeToEdge(true)
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+    }
+
+    private fun titleOf(): String = when (page) {
+        "icons" -> "Icons"
+        "home" -> "Home screen"
+        "gestures" -> "Gestures settings"
+        "drawer" -> "App drawer"
+        "misc" -> "Miscellaneous"
+        "hidden" -> "Hidden & Protected apps"
+        else -> "Home settings"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun build() {
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(C.TOP)
+        scroll = ScrollView(this)
+        scroll.isFillViewport = true
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.setBackgroundColor(C.TOP)
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        header = FrameLayout(this)
+        val big = TextView(this)
+        big.text = titleOf()
+        big.textSize = 38f
+        big.setTextColor(C.TEXT)
+        big.setPadding(dpi(25f), 0, dpi(20f), dpi(24f))
+        header.addView(big, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        content.addView(header, LinearLayout.LayoutParams(MATCH, dpi(229f)))
+        body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.background = topRect(C.CARD, dp(28f))
+        content.addView(body, LinearLayout.LayoutParams(MATCH, MATCH))
+        scroll.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+        frame.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        toolbar = FrameLayout(this)
+        toolbar.setBackgroundColor(C.TOP)
+        back = GlyphView(this, GlyphView.BACK, C.TEXT)
+        back.setOnClickListener { finish() }
+        toolbar.addView(back, FrameLayout.LayoutParams(dpi(40f), dpi(40f), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dpi(9f)
+            topMargin = dpi(11f)
+        })
+        small = TextView(this)
+        small.text = titleOf()
+        small.textSize = 22f
+        small.setTextColor(C.TEXT)
+        small.gravity = Gravity.CENTER_VERTICAL
+        small.alpha = 0f
+        toolbar.addView(small, FrameLayout.LayoutParams(WRAP, dpi(40f), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dpi(62f)
+            topMargin = dpi(11f)
+        })
+        frame.addView(toolbar, FrameLayout.LayoutParams(MATCH, dpi(62f), Gravity.TOP))
+        mask = CornerMask(this, C.TOP, dp(28f))
+        frame.addView(mask, FrameLayout.LayoutParams(MATCH, dpi(28f), Gravity.TOP).apply { topMargin = dpi(62f) })
+        setContentView(frame)
+
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            small.alpha = ((y - dp(70f)) / dp(50f)).coerceIn(0f, 1f)
+        }
+        frame.setOnApplyWindowInsetsListener { _, ins ->
+            if (Build_SDK() >= 30) {
+                val sb = ins.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                insetTop = sb.top
+                insetBottom = sb.bottom
+            } else {
+                insetTop = ins.stableInsetTop
+                insetBottom = ins.stableInsetBottom
+            }
+            applyInsets()
+            ins
+        }
+        frame.requestApplyInsets()
+    }
+
+    private fun Build_SDK(): Int = android.os.Build.VERSION.SDK_INT
+
+    private fun applyInsets() {
+        (header.layoutParams as LinearLayout.LayoutParams).height = insetTop + dpi(184f)
+        header.requestLayout()
+        (toolbar.layoutParams as FrameLayout.LayoutParams).height = insetTop + dpi(62f)
+        toolbar.requestLayout()
+        (mask.layoutParams as FrameLayout.LayoutParams).topMargin = insetTop + dpi(62f)
+        mask.requestLayout()
+        (back.layoutParams as FrameLayout.LayoutParams).topMargin = insetTop + dpi(11f)
+        back.requestLayout()
+        (small.layoutParams as FrameLayout.LayoutParams).topMargin = insetTop + dpi(11f)
+        small.requestLayout()
+        body.setPadding(0, 0, 0, insetBottom + dpi(24f))
+    }
+
+    private fun render() {
+        if (!::body.isInitialized) return
+        body.removeAllViews()
+        when (page) {
+            "icons" -> iconsPage()
+            "home" -> homePage()
+            "gestures" -> gesturesPage()
+            "drawer" -> drawerPage()
+            "misc" -> miscPage()
+            "hidden" -> hiddenPage()
+            else -> rootPage()
+        }
+    }
+
+    private fun add(v: View) {
+        body.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
+    }
+
+    private fun section(label: String, first: Boolean = false) {
+        val t = TextView(this)
+        t.text = label
+        t.textSize = 14f
+        t.setTextColor(C.RED)
+        t.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        t.setPadding(dpi(25f), dpi(if (first) 40f else 30f), dpi(25f), dpi(6f))
+        add(t)
+    }
+
+    private fun texts(title: String, summary: String?): LinearLayout {
+        val l = LinearLayout(this)
+        l.orientation = LinearLayout.VERTICAL
+        val a = TextView(this)
+        a.text = title
+        a.textSize = 19f
+        a.setTextColor(C.TEXT)
+        l.addView(a)
+        if (summary != null) {
+            val b = TextView(this)
+            b.text = summary
+            b.textSize = 13f
+            b.setTextColor(C.TEXT2)
+            l.addView(b)
+        }
+        return l
+    }
+
+    private fun baseRow(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.minimumHeight = dpi(78f)
+        row.setPadding(dpi(25f), dpi(19f), dpi(17f), dpi(19f))
+        return row
+    }
+
+    private fun switchRow(title: String, summary: String?, key: String, enabled: Boolean = true, after: (Boolean) -> Unit = {}) {
+        val row = baseRow()
+        row.addView(texts(title, summary), LinearLayout.LayoutParams(0, WRAP, 1f))
+        val sw = SwitchView(this)
+        sw.set(Prefs.bool(key), false)
+        row.addView(sw)
+        if (!enabled) {
+            row.alpha = 0.4f
+        } else {
+            row.background = ripple()
+            row.setOnClickListener {
+                val v = !sw.checked
+                sw.set(v, true)
+                Prefs.put(key, v)
+                after(v)
+            }
+        }
+        add(row)
+    }
+
+    private fun clickRow(title: String, summary: String?, trailing: View? = null, onClick: () -> Unit) {
+        val row = baseRow()
+        row.addView(texts(title, summary), LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (trailing != null) row.addView(trailing)
+        row.background = ripple()
+        row.setOnClickListener { onClick() }
+        add(row)
+    }
+
+    private fun sliderRow(title: String, key: String, lo: Int, hi: Int, step: Int, unit: String, enabled: Boolean = true, labels: List<String>? = null) {
+        val def = Prefs.def(key) as Int
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dpi(25f), dpi(14f), 0, dpi(8f))
+        val t = TextView(this)
+        t.text = title
+        t.textSize = 19f
+        t.setTextColor(C.TEXT)
+        col.addView(t)
+        val vr = LinearLayout(this)
+        vr.orientation = LinearLayout.HORIZONTAL
+        vr.gravity = Gravity.CENTER_VERTICAL
+        val vt = TextView(this)
+        vt.textSize = 13f
+        vt.setTextColor(C.TEXT2)
+        val reset = GlyphView(this, GlyphView.RESET, C.TEXT2)
+        vr.addView(vt)
+        vr.addView(reset, LinearLayout.LayoutParams(dpi(20f), dpi(20f)).apply { leftMargin = dpi(8f) })
+        col.addView(vr, LinearLayout.LayoutParams(WRAP, dpi(24f)))
+        val sl = StepSlider(this)
+        sl.lo = lo
+        sl.hi = hi
+        sl.step = step
+        sl.value = Prefs.int(key)
+        sl.isEnabled = enabled
+        col.addView(sl, LinearLayout.LayoutParams(MATCH, WRAP))
+        fun upd(v: Int) {
+            val d = v == def
+            var s = "Value: $v$unit"
+            if (labels != null && v in labels.indices) s += " \u2013 " + labels[v]
+            if (d) s += " (by default)"
+            vt.text = s
+            reset.visibility = if (d) View.GONE else View.VISIBLE
+        }
+        upd(sl.value)
+        sl.onChange = { v ->
+            Prefs.put(key, v)
+            upd(v)
+        }
+        reset.setOnClickListener {
+            Prefs.put(key, def)
+            sl.value = def
+            upd(def)
+        }
+        if (!enabled) col.alpha = 0.4f
+        add(col)
+    }
+
+    private fun choose(title: String, items: List<String>, onPick: (Int) -> Unit) {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(title)
+            .setItems(items.toTypedArray()) { _, i -> onPick(i) }
+            .show()
+    }
+
+    private fun open(target: String) {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", target))
+    }
+
+    private fun rootPage() {
+        val lp = { LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dpi(16f), dpi(5f), dpi(16f), dpi(5f)) } }
+        val spacer = View(this)
+        body.addView(spacer, LinearLayout.LayoutParams(MATCH, dpi(24f)))
+        val cards = listOf(
+            arrayOf("Icons", "Set icon size and more", "icons", R.drawable.ic_palette),
+            arrayOf("Home screen", "Set Google now panel and more", "home", R.drawable.ic_home),
+            arrayOf("Gestures settings", "Configure shake gesture settings", "gestures", R.drawable.ic_touch),
+            arrayOf("App drawer", "Customize your app drawer", "drawer", R.drawable.ic_apps),
+            arrayOf("Miscellaneous", "Other options", "misc", R.drawable.ic_code)
+        )
+        for (c in cards) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.HORIZONTAL
+            card.gravity = Gravity.CENTER_VERTICAL
+            card.setPadding(dpi(22f), dpi(16f), dpi(22f), dpi(16f))
+            card.background = rrect(Color.WHITE, dp(18f))
+            val tx = LinearLayout(this)
+            tx.orientation = LinearLayout.VERTICAL
+            val a = TextView(this)
+            a.text = c[0] as String
+            a.textSize = 19f
+            a.setTextColor(C.TEXT)
+            val b = TextView(this)
+            b.text = c[1] as String
+            b.textSize = 15f
+            b.setTextColor(0xFF7A6B69.toInt())
+            tx.addView(a)
+            tx.addView(b)
+            card.addView(tx, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val iv = ImageView(this)
+            iv.setImageResource(c[3] as Int)
+            card.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)))
+            card.setOnClickListener { open(c[2] as String) }
+            body.addView(card, lp())
+        }
+    }
+
+    private fun iconsPage() {
+        val packs = IconPack.list(this)
+        val cur = Prefs.str("icon_pack")
+        val curName = packs.firstOrNull { it.first == cur }?.second ?: "System default"
+        val sp = View(this)
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        clickRow("Icon pack", curName) {
+            val names = listOf("System default") + packs.map { it.second }
+            choose("Icon pack", names) { i ->
+                Prefs.put("icon_pack", if (i == 0) "" else packs[i - 1].first)
+                render()
+            }
+        }
+        clickRow("Themed Icons", if (Prefs.bool("themed_icons")) "Enabled" else "Disabled") {
+            choose("Themed Icons", listOf("Disabled", "Enabled")) { i ->
+                Prefs.put("themed_icons", i == 1)
+                render()
+            }
+        }
+        switchRow("Apply themed icons to app drawer", "Follow themed icons used on home screen", "themed_drawer")
+        switchRow("Force Monochrome themed icons", "Generate monochromatic icons, if it is not provided by the app\n(requires re-toggling of themed icons)", "force_mono")
+        val ok = hasNotifAccess()
+        val warn = if (ok) null else GlyphView(this, GlyphView.WARN, C.TEXT).also { it.layoutParams = LinearLayout.LayoutParams(dpi(26f), dpi(26f)) }
+        clickRow("Notification dots", if (ok) "Notification access granted" else "Notification access needed", warn) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        sliderRow("Icon size", "icon_size", 50, 150, 5, " %")
+        sliderRow("Font size", "font_size", 50, 150, 5, " %")
+        sliderRow("Max lines for app label", "label_lines", 1, 4, 1, "")
+    }
+
+    private fun homePage() {
+        section("General", true)
+        switchRow("Lock layout", "Icons and widgets can be added, removed and moved on the homescreen", "lock_layout")
+        switchRow("Add app icons to home screen", "For new apps", "add_new_icons")
+        switchRow("Double tap to sleep", "Double tap on empty space for screen off", "double_tap_sleep") { on ->
+            if (on && !lockServiceOn()) {
+                Toast.makeText(this, "Enable the Spark Clone accessibility service", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        switchRow("Wallpaper scrolling", "Wallpaper scrolling effect for multiple screens", "wp_scroll")
+        switchRow("Wallpaper zooming", "Zoom in or out the wallpaper when using drawer", "wp_zoom")
+        switchRow("Allow short parallax", "Enable full wallpaper scroll effect on smaller numbers of pages instead of cropping the wallpaper", "short_parallax")
+        switchRow("Single page center", "Center wallpaper if only using a single page", "single_page_center")
+        section("Interface")
+        switchRow("Show status bar", "Show/hide the status bar when viewing the home screen", "status_bar")
+        switchRow("Enable status bar shadow", "Add a translucent shadow to the status bar", "status_shadow")
+        switchRow("Icon labels on desktop", null, "desktop_labels")
+        switchRow("Hotseat background", "Add translucent background to the app dock", "hotseat_bg") { render() }
+        sliderRow("Background opacity", "hotseat_bg_opacity", 0, 100, 5, " %", Prefs.bool("hotseat_bg"))
+        section("Quickspace")
+        switchRow("At A Glance", "Show at the top of your home screen", "glance")
+        switchRow("Random messages", "Make your companion more lively with random messages", "random_msgs")
+        switchRow("Extended style", "Switch to extended style", "extended")
+        switchRow("Now playing", "Show the song you're playing", "now_playing") { on ->
+            if (on && !hasNotifAccess()) startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        section("Search bar")
+        switchRow("Google search bar", "Search bar in the bottom dock", "qsb")
+        switchRow("Themed hotseat search bar", "Use themed icons style for search bar", "themed_qsb")
+        switchRow("Monochrome search bar theme", "Enable monochrome theme for search bar", "mono_qsb")
+        sliderRow("Corner radius", "qsb_radius", 0, 100, 5, " %")
+    }
+
+    private fun gesturesPage() {
+        val art = GestureArt(this)
+        body.addView(art, LinearLayout.LayoutParams(dpi(246f), dpi(246f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dpi(55f)
+            bottomMargin = dpi(28f)
+        })
+        sliderRow("Shake gesture actions", "shake_action", 0, 4, 1, "", true, listOf("Off", "Flashlight", "Lock screen", "App drawer", "Camera"))
+        sliderRow("Shake gestures Intensity", "shake_intensity", 0, 16, 1, "")
+    }
+
+    private fun drawerPage() {
+        val sp = View(this)
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        switchRow("App search bar", "Search bar on top of the app drawer", "drawer_search")
+        switchRow("Icon labels in drawer", null, "drawer_labels")
+        sliderRow("Row height", "row_height", 75, 150, 5, " %")
+        sliderRow("Background opacity", "drawer_opacity", 0, 100, 5, " %")
+    }
+
+    private fun miscPage() {
+        val sp = View(this)
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
+        switchRow("Allow home screen rotation", "When phone is rotated", "rotation")
+        sliderRow("Launcher vibration intensity", "vibration", 0, 10, 1, "")
+        clickRow("Hidden & Protected apps", null) { open("hidden") }
+        clickRow("Restart", "Restart the launcher manually to apply any pending settings") {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 350)
+        }
+    }
+
+    private fun hiddenPage() {
+        val sp = View(this)
+        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(12f)))
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.setPadding(dpi(25f), 0, dpi(17f), dpi(6f))
+        head.addView(View(this), LinearLayout.LayoutParams(0, dpi(1f), 1f))
+        for (n in listOf("Hidden", "Protected")) {
+            val t = TextView(this)
+            t.text = n
+            t.textSize = 12f
+            t.gravity = Gravity.CENTER
+            t.setTextColor(C.TEXT2)
+            head.addView(t, LinearLayout.LayoutParams(dpi(64f), WRAP).apply { leftMargin = dpi(6f) })
+        }
+        add(head)
+        val hidden = HashSet(Prefs.strSet("hidden"))
+        val locked = HashSet(Prefs.strSet("locked"))
+        for (a in Model.apps) {
+            val key = a.cn.flattenToString()
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dpi(25f), dpi(8f), dpi(17f), dpi(8f))
+            val iv = ImageView(this)
+            iv.setImageDrawable(BitmapDrawable(resources, IconCache.get(this, a.cn, true)))
+            row.addView(iv, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).apply { rightMargin = dpi(14f) })
+            val t = TextView(this)
+            t.text = a.label
+            t.textSize = 16f
+            t.setTextColor(C.TEXT)
+            t.setSingleLine()
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            row.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            val s1 = SwitchView(this)
+            s1.set(key in hidden, false)
+            s1.setOnClickListener {
+                val v = !s1.checked
+                s1.set(v, true)
+                if (v) hidden.add(key) else hidden.remove(key)
+                Prefs.putStrSet("hidden", hidden)
+            }
+            val s2 = SwitchView(this)
+            s2.set(key in locked, false)
+            s2.setOnClickListener {
+                val v = !s2.checked
+                s2.set(v, true)
+                if (v) locked.add(key) else locked.remove(key)
+                Prefs.putStrSet("locked", locked)
+            }
+            row.addView(s1, LinearLayout.LayoutParams(dpi(57f), dpi(28f)).apply { leftMargin = dpi(10f) })
+            row.addView(s2, LinearLayout.LayoutParams(dpi(57f), dpi(28f)).apply { leftMargin = dpi(13f) })
+            add(row)
+        }
+    }
+}

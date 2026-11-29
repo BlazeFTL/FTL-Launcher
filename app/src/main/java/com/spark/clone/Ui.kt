@@ -1,0 +1,285 @@
+package com.spark.clone
+
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+
+class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var mono: Boolean = false) : View(ctx) {
+    companion object {
+        const val BACK = 0
+        const val SEARCH = 1
+        const val LENS = 2
+        const val RESET = 3
+        const val WARN = 4
+    }
+
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val s = minOf(w, h)
+        c.save()
+        c.translate((w - s) / 2f, (h - s) / 2f)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        p.color = color
+        p.strokeWidth = s * 0.09f
+        when (kind) {
+            BACK -> {
+                val path = Path()
+                path.moveTo(s * 0.74f, s * 0.2f)
+                path.lineTo(s * 0.24f, s * 0.5f)
+                path.lineTo(s * 0.74f, s * 0.8f)
+                path.close()
+                p.strokeWidth = s * 0.1f
+                c.drawPath(path, p)
+            }
+            SEARCH -> {
+                c.drawCircle(s * 0.43f, s * 0.43f, s * 0.26f, p)
+                c.drawLine(s * 0.62f, s * 0.62f, s * 0.84f, s * 0.84f, p)
+            }
+            LENS -> drawLens(c, s)
+            RESET -> drawReset(c, s)
+            WARN -> {
+                val path = Path()
+                path.moveTo(s * 0.5f, s * 0.12f)
+                path.lineTo(s * 0.92f, s * 0.86f)
+                path.lineTo(s * 0.08f, s * 0.86f)
+                path.close()
+                p.strokeWidth = s * 0.07f
+                c.drawPath(path, p)
+                c.drawLine(s * 0.5f, s * 0.4f, s * 0.5f, s * 0.6f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(s * 0.5f, s * 0.72f, s * 0.04f, p)
+            }
+        }
+        c.restore()
+    }
+
+    private fun drawLens(c: Canvas, s: Float) {
+        val gray = 0xFF5F6368.toInt()
+        val cols = if (mono) intArrayOf(gray, gray, gray, gray)
+        else intArrayOf(0xFFEA4335.toInt(), 0xFF4285F4.toInt(), 0xFF34A853.toInt(), 0xFFFBBC05.toInt())
+        val r = RectF(s * 0.12f, s * 0.12f, s * 0.88f, s * 0.88f)
+        val h = s / 2f
+        val quads = arrayOf(RectF(0f, 0f, h, h), RectF(h, 0f, s, h), RectF(h, h, s, s), RectF(0f, h, h, s))
+        p.strokeCap = Paint.Cap.BUTT
+        p.strokeWidth = s * 0.1f
+        for (i in 0..3) {
+            c.save()
+            c.clipRect(quads[i])
+            p.color = cols[i]
+            c.drawRoundRect(r, s * 0.22f, s * 0.22f, p)
+            c.restore()
+        }
+        p.style = Paint.Style.FILL
+        p.color = cols[1]
+        c.drawCircle(h, h, s * 0.14f, p)
+    }
+
+    private fun drawReset(c: Canvas, s: Float) {
+        val r = RectF(s * 0.16f, s * 0.16f, s * 0.84f, s * 0.84f)
+        c.drawArc(r, 200f, 290f, false, p)
+        val rad = s * 0.34f
+        val cx = s / 2f
+        val cy = s / 2f
+        val a = Math.toRadians(200.0)
+        val px = cx + rad * Math.cos(a).toFloat()
+        val py = cy + rad * Math.sin(a).toFloat()
+        val tx = Math.sin(a).toFloat()
+        val ty = -Math.cos(a).toFloat()
+        val nx = -ty
+        val ny = tx
+        val path = Path()
+        path.moveTo(px + tx * s * 0.16f, py + ty * s * 0.16f)
+        path.lineTo(px + nx * s * 0.12f, py + ny * s * 0.12f)
+        path.lineTo(px - nx * s * 0.12f, py - ny * s * 0.12f)
+        path.close()
+        p.style = Paint.Style.FILL
+        c.drawPath(path, p)
+        c.drawCircle(cx, cy, s * 0.06f, p)
+    }
+}
+
+class SwitchView(ctx: Context) : View(ctx) {
+    var checked = false
+        private set
+    private var t = 0f
+    private var animator: ValueAnimator? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ev = ArgbEvaluator()
+
+    fun set(v: Boolean, animate: Boolean) {
+        checked = v
+        animator?.cancel()
+        val to = if (v) 1f else 0f
+        if (!animate) {
+            t = to
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(t, to).apply {
+            duration = 160
+            addUpdateListener {
+                t = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        setMeasuredDimension(dpi(57f), dpi(28f))
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        p.color = ev.evaluate(t, C.OFF_TRACK, C.RED) as Int
+        c.drawRoundRect(0f, 0f, w, h, h / 2f, h / 2f, p)
+        val r = dp(9f) + (dp(11f) - dp(9f)) * t
+        val cx = h / 2f + (w - h) * t
+        p.color = ev.evaluate(t, C.OFF_THUMB, Color.WHITE) as Int
+        c.drawCircle(cx, h / 2f, r, p)
+    }
+}
+
+class StepSlider(ctx: Context) : View(ctx) {
+    var lo = 0
+    var hi = 100
+    var step = 1
+    var value = 0
+        set(v) {
+            field = v
+            invalidate()
+        }
+    var onChange: ((Int) -> Unit)? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var dragging = false
+
+    override fun onMeasure(w: Int, h: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(w), dpi(48f))
+    }
+
+    private fun trackL(): Float = dp(65.5f)
+    private fun trackR(): Float = width - dp(57.5f)
+
+    override fun onDraw(c: Canvas) {
+        val cy = height / 2f
+        val th = dp(20f)
+        val l = trackL()
+        val r = trackR()
+        p.style = Paint.Style.FILL
+        p.color = C.RED_LIGHT
+        c.drawRoundRect(l, cy - th / 2f, r, cy + th / 2f, th / 2f, th / 2f, p)
+        val frac = if (hi > lo) (value - lo).toFloat() / (hi - lo) else 0f
+        val fr = l + th + frac * (r - l - th)
+        p.color = C.RED
+        c.drawRoundRect(l, cy - th / 2f, fr, cy + th / 2f, th / 2f, th / 2f, p)
+        button(c, dp(36f), cy, value > lo, false)
+        button(c, width - dp(29f), cy, value < hi, true)
+    }
+
+    private fun button(c: Canvas, cx: Float, cy: Float, on: Boolean, plus: Boolean) {
+        p.style = Paint.Style.FILL
+        p.color = if (on) C.DARK else C.DARK_OFF
+        c.drawCircle(cx, cy, dp(10.5f), p)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = dp(1.8f)
+        p.color = Color.WHITE
+        val a = dp(4.5f)
+        c.drawLine(cx - a, cy, cx + a, cy, p)
+        if (plus) c.drawLine(cx, cy - a, cx, cy + a, p)
+    }
+
+    private fun commit(v: Int) {
+        val n = v.coerceIn(lo, hi)
+        if (n != value) {
+            value = n
+            onChange?.invoke(n)
+        }
+    }
+
+    private fun fromX(x: Float) {
+        val f = ((x - trackL() - dp(10f)) / (trackR() - trackL() - dp(20f))).coerceIn(0f, 1f)
+        val steps = Math.round(f * (hi - lo) / step)
+        commit(lo + steps * step)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isEnabled) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (e.x < trackL() - dp(8f)) {
+                    commit(value - step)
+                    return true
+                }
+                if (e.x > trackR() + dp(8f)) {
+                    commit(value + step)
+                    return true
+                }
+                dragging = true
+                parent.requestDisallowInterceptTouchEvent(true)
+                fromX(e.x)
+            }
+            MotionEvent.ACTION_MOVE -> if (dragging) fromX(e.x)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+        }
+        return true
+    }
+}
+
+class CornerMask(ctx: Context, private val col: Int, private val rad: Float) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val path = Path()
+        path.fillType = Path.FillType.EVEN_ODD
+        path.addRect(0f, 0f, w, rad, Path.Direction.CW)
+        path.addRoundRect(RectF(0f, 0f, w, rad * 2f), rad, rad, Path.Direction.CW)
+        c.drawPath(path, p)
+    }
+}
+
+class GestureArt(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height).toFloat()
+        c.save()
+        c.translate((width - s) / 2f, (height - s) / 2f)
+        p.style = Paint.Style.FILL
+        p.color = 0xFFDDF1EF.toInt()
+        c.drawCircle(s / 2f, s / 2f, s / 2f, p)
+        c.save()
+        c.clipPath(Path().apply { addCircle(s / 2f, s / 2f, s / 2f, Path.Direction.CW) })
+        c.rotate(-24f, s * 0.5f, s * 0.5f)
+        p.color = 0xFF3B4968.toInt()
+        c.drawRoundRect(RectF(s * 0.08f, s * 0.33f, s * 0.62f, s * 0.62f), s * 0.04f, s * 0.04f, p)
+        p.color = 0xFF6B7A9E.toInt()
+        c.drawCircle(s * 0.19f, s * 0.43f, s * 0.045f, p)
+        p.color = 0xFFE9BFE5.toInt()
+        c.drawRoundRect(RectF(s * 0.26f, s * 0.40f, s * 0.78f, s * 0.58f), s * 0.07f, s * 0.07f, p)
+        for (i in 0..3) {
+            val y = s * (0.43f + i * 0.045f)
+            c.drawRoundRect(RectF(s * 0.18f + i * s * 0.025f, y, s * 0.5f, y + s * 0.05f), s * 0.025f, s * 0.025f, p)
+        }
+        p.color = 0xFFDDA9D8.toInt()
+        c.drawRoundRect(RectF(s * 0.7f, s * 0.36f, s * 1.1f, s * 0.6f), s * 0.05f, s * 0.05f, p)
+        c.restore()
+        c.restore()
+    }
+}
+
+class RowDivider(ctx: Context) : View(ctx)

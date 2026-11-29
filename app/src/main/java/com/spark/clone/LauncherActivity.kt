@@ -1,0 +1,1071 @@
+package com.spark.clone
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.ActivityOptions
+import android.app.AlertDialog
+import android.app.KeyguardManager
+import android.app.WallpaperManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
+import android.os.UserHandle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.lang.reflect.Method
+import kotlin.math.abs
+import kotlin.math.ceil
+
+class PopRow(val label: String, val icon: Drawable?, val action: () -> Unit)
+
+class LauncherActivity : Activity() {
+    companion object {
+        const val REQ_BIND = 11
+        const val REQ_CONFIG = 12
+        const val REQ_AUTH = 13
+    }
+
+    lateinit var root: Root
+    lateinit var workspace: Workspace
+    lateinit var hotseat: CellLayout
+    lateinit var quickspace: Quickspace
+    lateinit var drawer: DrawerView
+    lateinit var dragLayer: DragLayer
+    lateinit var dropBar: DropBar
+    lateinit var drag: DragController
+    lateinit var host: AppWidgetHost
+    lateinit var awm: AppWidgetManager
+    private lateinit var scrim: View
+    private lateinit var dots: PageDots
+    private lateinit var qsb: LinearLayout
+    private lateinit var qsbLens: GlyphView
+    private lateinit var qsbText: TextView
+    private lateinit var wm: WallpaperManager
+
+    var insetTop = 0
+    var insetBottom = 0
+    var imeBottom = 0
+    var drawerProgress = 0f
+    var lastRawX = 0f
+    var lastRawY = 0f
+    private var pageFade = 1f
+    private var seenRev = -1
+    private var drawerAnim: ValueAnimator? = null
+    private var pendingAuth: ComponentName? = null
+    private var pendingWidget = -1
+    private var torch = false
+    private var lastShake = 0L
+    private var askedLock = false
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            quickspace.refresh()
+            ui.postDelayed(this, 30000)
+        }
+    }
+    private val zoomMethod: Method? by lazy {
+        try {
+            WallpaperManager::class.java.getMethod("setWallpaperZoomOut", IBinder::class.java, java.lang.Float.TYPE)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private val pkgCb = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
+        override fun onPackageAdded(packageName: String, user: UserHandle) = pkgChanged(packageName, true)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false)
+    }
+
+    private val shake = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val a = Prefs.int("shake_action")
+            if (a == 0) return
+            val x = e.values[0]
+            val y = e.values[1]
+            val z = e.values[2]
+            val g = Math.sqrt((x * x + y * y + z * z).toDouble()).toFloat() / SensorManager.GRAVITY_EARTH
+            if (g > 1.6f + Prefs.int("shake_intensity") * 0.2f) {
+                val n = SystemClock.elapsedRealtime()
+                if (n - lastShake > 1200) {
+                    lastShake = n
+                    doShake(a)
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Prefs.init(this)
+        Model.init(this)
+        IconCache.refresh(this)
+        wm = WallpaperManager.getInstance(this)
+        host = AppWidgetHost(this, 1024)
+        awm = AppWidgetManager.getInstance(this)
+        window.edgeToEdge(false, !Prefs.bool("status_bar"))
+        requestedOrientation = if (Prefs.bool("rotation")) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        buildUi()
+        getSystemService(LauncherApps::class.java).registerCallback(pkgCb, ui)
+        NotifService.onChange = {
+            quickspace.refresh()
+            refreshDots()
+        }
+        seenRev = Prefs.rev
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildUi() {
+        root = Root()
+        root.isFocusableInTouchMode = true
+        root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        scrim = View(this)
+        scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x66000000, 0))
+        quickspace = Quickspace(this)
+        drag = DragController(this)
+        workspace = Workspace(this)
+        hotseat = CellLayout(this, COLS, 1)
+        dots = PageDots(this)
+        buildQsb()
+        dropBar = DropBar(this)
+        drawer = DrawerView(this)
+        dragLayer = DragLayer()
+        root.addView(scrim)
+        root.addView(quickspace)
+        root.addView(workspace)
+        root.addView(dots)
+        root.addView(qsb)
+        root.addView(hotseat)
+        root.addView(dropBar)
+        root.addView(drawer)
+        root.addView(dragLayer)
+        setContentView(root)
+        root.setOnApplyWindowInsetsListener { _, ins ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val sb = ins.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                insetTop = sb.top
+                insetBottom = sb.bottom
+                imeBottom = ins.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                insetTop = ins.stableInsetTop
+                insetBottom = ins.stableInsetBottom
+                imeBottom = maxOf(0, ins.systemWindowInsetBottom - insetBottom)
+            }
+            applyLayout()
+            ins
+        }
+        applyLayout()
+        styleQsb()
+        scrim.visibility = if (Prefs.bool("status_shadow")) View.VISIBLE else View.GONE
+        rebindAll()
+        root.requestApplyInsets()
+        root.requestFocus()
+    }
+
+    private fun buildQsb() {
+        qsb = LinearLayout(this)
+        qsb.orientation = LinearLayout.HORIZONTAL
+        qsb.gravity = Gravity.CENTER_VERTICAL
+        qsb.visibility = View.GONE
+        val si = GlyphView(this, GlyphView.SEARCH, 0xFF5F6368.toInt())
+        qsb.addView(si, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { leftMargin = dpi(18f) })
+        qsbText = TextView(this)
+        qsbText.text = "Search"
+        qsbText.textSize = 16f
+        qsbText.setPadding(dpi(12f), 0, 0, 0)
+        qsb.addView(qsbText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        qsbLens = GlyphView(this, GlyphView.LENS)
+        qsb.addView(qsbLens, LinearLayout.LayoutParams(dpi(26f), dpi(26f)).apply { rightMargin = dpi(18f) })
+        qsb.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+                animateDrawer(1f)
+            }
+        }
+    }
+
+    private fun styleQsb() {
+        qsb.visibility = if (Prefs.bool("qsb")) View.VISIBLE else View.GONE
+        val themed = Prefs.bool("themed_qsb")
+        val mono = Prefs.bool("mono_qsb")
+        qsb.background = rrect(if (themed) C.CARD else Color.WHITE, dp(28f) * Prefs.int("qsb_radius") / 100f)
+        qsbLens.mono = mono
+        qsbLens.invalidate()
+        qsbText.setTextColor(if (themed) C.TEXT2 else 0xFF5F6368.toInt())
+    }
+
+    fun applyLayout() {
+        val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
+        val hotH = dpi(72f)
+        val qsbH = if (Prefs.bool("qsb")) dpi(64f) else 0
+        val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(200f)
+        val wsH = maxOf(minOf(dpi(102f) * ROWS, avail), dpi(300f))
+        fun put(v: View, w: Int, hh: Int, g: Int, l: Int, t: Int, r: Int, b: Int) {
+            val p = FrameLayout.LayoutParams(w, hh, g)
+            p.setMargins(l, t, r, b)
+            v.layoutParams = p
+        }
+        val m = ViewGroup.LayoutParams.MATCH_PARENT
+        val wc = ViewGroup.LayoutParams.WRAP_CONTENT
+        val top = Gravity.TOP or Gravity.START
+        val bot = Gravity.BOTTOM or Gravity.START
+        put(scrim, m, insetTop + dpi(48f), top, 0, 0, 0, 0)
+        put(quickspace, m, wc, top, 0, insetTop + dpi(70f), 0, 0)
+        put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
+        put(dots, m, dpi(16f), bot, 0, 0, 0, insetBottom + hotH + qsbH - dpi(6f))
+        put(qsb, m, dpi(52f), bot, dpi(16f), 0, dpi(16f), insetBottom + hotH + dpi(6f))
+        put(hotseat, m, hotH, bot, 0, 0, 0, insetBottom)
+        put(dropBar, m, dpi(52f), top, 0, insetTop + dpi(8f), 0, 0)
+        put(drawer, m, m, top, 0, 0, 0, 0)
+        put(dragLayer, m, m, top, 0, 0, 0, 0)
+        drawer.setInsets(insetTop, maxOf(insetBottom, imeBottom))
+        hotseat.background = if (Prefs.bool("hotseat_bg")) rrect(Color.argb(Prefs.int("hotseat_bg_opacity") * 255 / 100, 255, 255, 255), dp(28f)) else null
+    }
+
+    fun toast(s: String) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    }
+
+    fun haptic() {
+        val v = Prefs.int("vibration")
+        if (v <= 0) return
+        try {
+            getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createOneShot(v * 5L + 5L, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun applyPrefs() {
+        IconCache.refresh(this)
+        IconCache.clear()
+        window.edgeToEdge(false, !Prefs.bool("status_bar"))
+        requestedOrientation = if (Prefs.bool("rotation")) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        scrim.visibility = if (Prefs.bool("status_shadow")) View.VISIBLE else View.GONE
+        styleQsb()
+        quickspace.refresh()
+        drawer.applyPrefs()
+        applyLayout()
+        rebindAll()
+    }
+
+    fun rebindAll() {
+        workspace.bind()
+        hotseat.removeAllViews()
+        for (item in Model.items) {
+            if (item.container == HOTSEAT && item !== drag.item) hotseat.addView(createView(item, BubbleView.HOT))
+        }
+        drawer.reload()
+    }
+
+    fun afterDrag() {
+        workspace.extra = false
+        Model.normalize()
+        Model.save()
+        dropBar.hide()
+        rebindAll()
+    }
+
+    fun createView(item: Item, mode: Int = BubbleView.DESK): View {
+        if (item.type == Item.WIDGET) return widgetView(item)
+        val v = BubbleView(this)
+        v.tag = item
+        v.style(mode)
+        if (item.type == Item.APP) {
+            val cn = item.cn!!
+            v.icon = BitmapDrawable(resources, IconCache.get(this, cn, false))
+            v.label = Model.label(cn)
+            v.dot = hasDot(cn)
+        } else {
+            v.icon = folderDrawable(item)
+            v.label = item.title
+        }
+        v.setOnClickListener { onItemClick(v, item) }
+        v.setOnLongClickListener {
+            onItemLong(v, item)
+            true
+        }
+        return v
+    }
+
+    private fun folderDrawable(f: Item): Drawable {
+        val bmps = Model.folderKids(f.id).take(4).mapNotNull { k -> k.cn?.let { IconCache.get(this, it, false) } }
+        return FolderDrawable(bmps)
+    }
+
+    private fun widgetView(item: Item): View {
+        val info = awm.getAppWidgetInfo(item.widgetId)
+        if (info == null) {
+            val v = View(this)
+            v.tag = item
+            return v
+        }
+        val hv = host.createView(this, item.widgetId, info)
+        hv.tag = item
+        hv.setOnLongClickListener {
+            onItemLong(hv, item)
+            true
+        }
+        return hv
+    }
+
+    fun hasDot(cn: ComponentName): Boolean = NotifService.connected() && NotifService.packages.contains(cn.packageName)
+
+    fun refreshDots() {
+        fun upd(g: ViewGroup) {
+            for (i in 0 until g.childCount) {
+                val v = g.getChildAt(i)
+                if (v is BubbleView) {
+                    val cn = (v.tag as? Item)?.cn
+                    v.dot = cn != null && hasDot(cn)
+                }
+            }
+        }
+        for (p in workspace.pages) upd(p)
+        upd(hotseat)
+        drawer.adapter.notifyDataSetChanged()
+    }
+
+    private fun onItemClick(v: View, item: Item) {
+        if (item.type == Item.FOLDER) openFolder(item) else if (item.type == Item.APP) launch(item.cn!!, v)
+    }
+
+    private fun onItemLong(v: View, item: Item) {
+        haptic()
+        val locked = Prefs.bool("lock_layout")
+        if (item.type == Item.APP) showPopup(v, appRows(item.cn!!, false))
+        if (!locked) drag.begin(v, item, null, lastRawX, lastRawY)
+    }
+
+    fun onDrawerLong(v: View, app: AppInfo) {
+        haptic()
+        showPopup(v, appRows(app.cn, true))
+        drag.begin(v, null, app, lastRawX, lastRawY)
+    }
+
+    fun onDragStart() {
+        dragLayer.dismissOverlay()
+        if (drawerProgress > 0f) animateDrawer(0f)
+        val it = drag.item
+        val remove = it != null
+        val info = (it != null && it.type == Item.APP) || drag.app != null
+        dropBar.show(remove, info)
+    }
+
+    fun removeItem(it: Item) {
+        if (it.type == Item.FOLDER) Model.items.removeAll { k -> k.container == it.id }
+        if (it.type == Item.WIDGET) {
+            try {
+                host.deleteAppWidgetId(it.widgetId)
+            } catch (e: Exception) {
+            }
+        }
+        Model.items.remove(it)
+    }
+
+    fun launch(cn: ComponentName, v: View?) {
+        if (Prefs.strSet("locked").contains(cn.flattenToString())) {
+            val km = getSystemService(KeyguardManager::class.java)
+            val i = km.createConfirmDeviceCredentialIntent("Protected app", "Confirm to open")
+            if (i == null) {
+                startApp(cn, v)
+            } else {
+                pendingAuth = cn
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, REQ_AUTH)
+            }
+            return
+        }
+        startApp(cn, v)
+    }
+
+    private fun startApp(cn: ComponentName, v: View?) {
+        try {
+            val i = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(cn)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            val opts = if (v != null) ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle() else null
+            startActivity(i, opts)
+        } catch (e: Exception) {
+            toast("App not available")
+        }
+    }
+
+    fun appInfo(cn: ComponentName) {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", cn.packageName, null)))
+        } catch (e: Exception) {
+        }
+    }
+
+    fun uninstall(cn: ComponentName) {
+        try {
+            startActivity(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", cn.packageName, null)))
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun isUninstallable(cn: ComponentName): Boolean = try {
+        val f = packageManager.getApplicationInfo(cn.packageName, 0).flags
+        (f and ApplicationInfo.FLAG_SYSTEM) == 0 || (f and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun shortcutsFor(cn: ComponentName): List<ShortcutInfo> = try {
+        val la = getSystemService(LauncherApps::class.java)
+        if (!la.hasShortcutHostPermission()) {
+            emptyList()
+        } else {
+            val q = LauncherApps.ShortcutQuery()
+                .setPackage(cn.packageName)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            (la.getShortcuts(q, Process.myUserHandle()) ?: emptyList()).filter { it.isEnabled }.take(4)
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun appRows(cn: ComponentName, fromDrawer: Boolean): List<PopRow> {
+        val rows = ArrayList<PopRow>()
+        val la = getSystemService(LauncherApps::class.java)
+        for (s in shortcutsFor(cn)) {
+            val ic = try {
+                la.getShortcutIconDrawable(s, 0)
+            } catch (e: Exception) {
+                null
+            }
+            rows.add(PopRow(s.shortLabel?.toString() ?: "", ic) {
+                try {
+                    la.startShortcut(s, null, null)
+                } catch (e: Exception) {
+                }
+            })
+        }
+        rows.add(PopRow("App info", null) { appInfo(cn) })
+        if (fromDrawer) {
+            rows.add(PopRow("Hide app", null) {
+                Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
+                drawer.reload()
+            })
+        }
+        if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null) { uninstall(cn) })
+        return rows
+    }
+
+    fun showPopup(anchor: View?, rows: List<PopRow>, atX: Float = 0f, atY: Float = 0f) {
+        if (rows.isEmpty()) return
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = rrect(C.CARD, dp(18f))
+        card.elevation = dp(8f)
+        card.setPadding(0, dpi(6f), 0, dpi(6f))
+        for (r in rows) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dpi(18f), 0, dpi(22f), 0)
+            row.background = ripple()
+            if (r.icon != null) {
+                val iv = ImageView(this)
+                iv.setImageDrawable(r.icon)
+                row.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(14f) })
+            }
+            val t = TextView(this)
+            t.text = r.label
+            t.textSize = 15f
+            t.setTextColor(C.TEXT)
+            row.addView(t)
+            row.setOnClickListener {
+                dragLayer.dismissOverlay()
+                r.action()
+            }
+            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(48f)))
+        }
+        card.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val pw = card.measuredWidth
+        val ph = card.measuredHeight
+        val w = root.width
+        val h = root.height
+        val rl = IntArray(2)
+        dragLayer.getLocationOnScreen(rl)
+        var x: Int
+        var y: Int
+        if (anchor != null) {
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            x = loc[0] - rl[0] + anchor.width / 2 - pw / 2
+            y = loc[1] - rl[1] - ph - dpi(6f)
+            if (y < insetTop + dpi(8f)) y = loc[1] - rl[1] + anchor.height + dpi(6f)
+        } else {
+            x = (atX - rl[0] - pw / 2).toInt()
+            y = (atY - rl[1] - ph - dpi(12f)).toInt()
+        }
+        x = minOf(maxOf(x, dpi(8f)), w - pw - dpi(8f))
+        y = minOf(maxOf(y, insetTop), h - ph - insetBottom)
+        val lp = FrameLayout.LayoutParams(pw, ph)
+        lp.leftMargin = x
+        lp.topMargin = y
+        card.layoutParams = lp
+        dragLayer.show(card)
+    }
+
+    fun showWorkspaceMenu(x: Float, y: Float) {
+        haptic()
+        val rows = ArrayList<PopRow>()
+        rows.add(PopRow("Wallpapers", null) { openWallpapers() })
+        if (!Prefs.bool("lock_layout")) rows.add(PopRow("Widgets", null) { pickWidget() })
+        rows.add(PopRow("Home settings", null) { openSettings() })
+        showPopup(null, rows, x, y)
+    }
+
+    private fun openWallpapers() {
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpapers"))
+        } catch (e: Exception) {
+        }
+    }
+
+    fun openSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "root"))
+    }
+
+    fun openFolder(folder: Item) {
+        val kids = Model.folderKids(folder.id)
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = rrect(C.CARD, dp(28f))
+        card.elevation = dp(10f)
+        card.setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(18f))
+        val title = EditText(this)
+        title.setText(folder.title)
+        title.hint = "Folder name"
+        title.setHintTextColor(0x66000000)
+        title.gravity = Gravity.CENTER
+        title.textSize = 18f
+        title.setTextColor(C.TEXT)
+        title.background = null
+        title.setSingleLine()
+        title.imeOptions = EditorInfo.IME_ACTION_DONE
+        title.setOnEditorActionListener { _, _, _ ->
+            title.clearFocus()
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(title.windowToken, 0)
+            true
+        }
+        card.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)))
+        val g = GridLayout(this)
+        g.columnCount = 3
+        for (k in kids) {
+            val v = createView(k, BubbleView.DARK)
+            v.setOnClickListener {
+                launch(k.cn!!, v)
+                dragLayer.dismissOverlay()
+            }
+            v.setOnLongClickListener {
+                haptic()
+                if (!Prefs.bool("lock_layout")) {
+                    drag.begin(v, k, null, lastRawX, lastRawY)
+                    dragLayer.dismissOverlay()
+                }
+                true
+            }
+            val lp = GridLayout.LayoutParams()
+            lp.width = dpi(84f)
+            lp.height = dpi(92f)
+            g.addView(v, lp)
+        }
+        card.addView(g)
+        card.layoutParams = FrameLayout.LayoutParams(dpi(296f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        dragLayer.show(card) {
+            val n = title.text.toString().trim()
+            if (n != folder.title) {
+                folder.title = n
+                Model.save()
+            }
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(title.windowToken, 0)
+            rebindAll()
+        }
+    }
+
+    private fun pickWidget() {
+        val pm = packageManager
+        val list = awm.installedProviders.sortedBy { it.loadLabel(pm).lowercase() }
+        val names = list.map { p ->
+            val app = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(p.provider.packageName, 0)).toString()
+            } catch (e: Exception) {
+                p.provider.packageName
+            }
+            p.loadLabel(pm) + "  \u2022  " + app
+        }.toTypedArray()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("Widgets")
+            .setItems(names) { _, i -> addWidget(list[i]) }
+            .show()
+    }
+
+    private fun addWidget(p: AppWidgetProviderInfo) {
+        val id = host.allocateAppWidgetId()
+        pendingWidget = id
+        if (awm.bindAppWidgetIdIfAllowed(id, p.provider)) {
+            configureWidget(id)
+        } else {
+            val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, p.provider)
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_BIND)
+        }
+    }
+
+    private fun configureWidget(id: Int) {
+        val info = awm.getAppWidgetInfo(id)
+        if (info?.configure != null) {
+            host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
+        } else {
+            finishWidget(id)
+        }
+    }
+
+    private fun finishWidget(id: Int) {
+        val info = awm.getAppWidgetInfo(id) ?: return
+        val cw = maxOf(1, root.width / COLS)
+        val ch = maxOf(1, workspace.height / ROWS)
+        val sx = ceil(info.minWidth.toFloat() / cw).toInt().coerceIn(1, COLS)
+        val sy = ceil(info.minHeight.toFloat() / ch).toInt().coerceIn(1, ROWS)
+        val t = Model.findSpace(sx, sy)
+        if (t == null) {
+            toast("No more room")
+            host.deleteAppWidgetId(id)
+            return
+        }
+        val i = Item(Model.newId(), Item.WIDGET, WORKSPACE, t.first, t.second, t.third)
+        i.sx = sx
+        i.sy = sy
+        i.widgetId = id
+        Model.items.add(i)
+        Model.normalize()
+        Model.save()
+        rebindAll()
+        workspace.goTo(i.screen, true)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_BIND -> if (resultCode == RESULT_OK) configureWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
+            REQ_CONFIG -> if (resultCode == RESULT_OK) finishWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
+            REQ_AUTH -> {
+                val c = pendingAuth
+                pendingAuth = null
+                if (resultCode == RESULT_OK && c != null) startApp(c, null)
+            }
+        }
+    }
+
+    private fun pkgChanged(pkg: String?, added: Boolean) {
+        IconCache.clear()
+        val before = Model.apps.map { it.cn }.toSet()
+        Model.loadApps(this)
+        if (added && pkg != null && Prefs.bool("add_new_icons")) {
+            for (a in Model.apps) {
+                if (a.cn.packageName == pkg && a.cn !in before && Model.items.none { it.cn == a.cn }) Model.addApp(a.cn)
+            }
+        }
+        val valid = Model.apps.map { it.cn }.toSet()
+        Model.items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+        Model.normalize()
+        Model.save()
+        rebindAll()
+    }
+
+    fun onWorkspaceScroll(sx: Int, w: Int, n: Int) {
+        if (w <= 0 || !::dots.isInitialized || !::quickspace.isInitialized || !::root.isInitialized) return
+        pageFade = (1f - sx.toFloat() / w).coerceIn(0f, 1f)
+        quickspace.translationX = -sx.toFloat()
+        applyAlphas()
+        dots.update(n, sx.toFloat() / w)
+        updateWallpaperOffset(sx, w, n)
+    }
+
+    private fun updateWallpaperOffset(sx: Int, w: Int, n: Int) {
+        val token = root.windowToken ?: return
+        try {
+            val x: Float
+            if (!Prefs.bool("wp_scroll") || (n == 1 && Prefs.bool("single_page_center"))) {
+                x = 0.5f
+            } else {
+                val pages = if (n < 3 && !Prefs.bool("short_parallax")) 3 else n
+                wm.setWallpaperOffsetSteps(1f / maxOf(pages - 1, 1), 1f)
+                x = if (pages <= 1) 0f else (sx.toFloat() / w) / (pages - 1)
+            }
+            wm.setWallpaperOffsets(token, x, 0.5f)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun zoomWallpaper(q: Float) {
+        if (!Prefs.bool("wp_zoom")) return
+        val t = root.windowToken ?: return
+        try {
+            zoomMethod?.invoke(wm, t, q * 0.4f)
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun applyAlphas() {
+        val a = 1f - drawerProgress
+        workspace.alpha = a
+        hotseat.alpha = a
+        dots.alpha = a
+        qsb.alpha = a
+        quickspace.alpha = a * pageFade
+    }
+
+    fun applyDrawerProgress(p: Float) {
+        val q = p.coerceIn(0f, 1f)
+        val was = drawerProgress
+        drawerProgress = q
+        drawer.visibility = if (q > 0f) View.VISIBLE else View.GONE
+        drawer.applyProgress(q)
+        applyAlphas()
+        zoomWallpaper(q)
+        if (q == 0f && was > 0f) drawer.onClosed()
+    }
+
+    fun animateDrawer(to: Float) {
+        drawerAnim?.cancel()
+        if (drawerProgress == to) return
+        val d = abs(to - drawerProgress)
+        val a = ValueAnimator.ofFloat(drawerProgress, to)
+        a.duration = maxOf(140L, (260 * d).toLong())
+        a.interpolator = DecelerateInterpolator(1.4f)
+        a.addUpdateListener { applyDrawerProgress(it.animatedValue as Float) }
+        drawerAnim = a
+        a.start()
+    }
+
+    fun closeDrawer() {
+        animateDrawer(0f)
+    }
+
+    fun cancelTouches() {
+        val now = SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, lastRawX, lastRawY, 0)
+        super.dispatchTouchEvent(e)
+        e.recycle()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastRawX = ev.rawX
+        lastRawY = ev.rawY
+        if (drag.active) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> drag.move(ev.rawX, ev.rawY)
+                MotionEvent.ACTION_UP -> drag.up(ev.rawX, ev.rawY)
+                MotionEvent.ACTION_CANCEL -> drag.cancel()
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (drag.active) {
+            drag.cancel()
+            return
+        }
+        if (dragLayer.overlay != null) {
+            dragLayer.dismissOverlay()
+            return
+        }
+        if (drawerProgress > 0f) {
+            closeDrawer()
+            return
+        }
+        if (workspace.page != 0) workspace.goTo(0, true)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            if (drag.active) drag.cancel()
+            dragLayer.dismissOverlay()
+            if (drawerProgress > 0f) closeDrawer() else workspace.goTo(0, true)
+        }
+    }
+
+    fun onDoubleTap() {
+        if (!Prefs.bool("double_tap_sleep")) return
+        if (!LockService.lock()) {
+            if (!askedLock) {
+                askedLock = true
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Double tap to sleep")
+                    .setMessage("Enable the \"Spark Clone\" accessibility service so the launcher can turn the screen off.")
+                    .setPositiveButton("Open settings") { _, _ ->
+                        try {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        } catch (e: Exception) {
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun doShake(a: Int) {
+        when (a) {
+            1 -> toggleTorch()
+            2 -> LockService.lock()
+            3 -> animateDrawer(1f)
+            4 -> try {
+                startActivity(Intent("android.media.action.STILL_IMAGE_CAMERA").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun toggleTorch() {
+        try {
+            val cm = getSystemService(CameraManager::class.java)
+            val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return
+            torch = !torch
+            cm.setTorchMode(id, torch)
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try {
+            host.startListening()
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (seenRev != Prefs.rev) {
+            seenRev = Prefs.rev
+            applyPrefs()
+        }
+        if (Prefs.int("shake_action") != 0) {
+            val sm = getSystemService(SensorManager::class.java)
+            val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (s != null) sm.registerListener(shake, s, SensorManager.SENSOR_DELAY_UI)
+        }
+        ui.removeCallbacks(tick)
+        ui.post(tick)
+        refreshDots()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ui.removeCallbacks(tick)
+        getSystemService(SensorManager::class.java).unregisterListener(shake)
+        if (drag.active) drag.cancel()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try {
+            host.stopListening()
+        } catch (e: Exception) {
+        }
+        drawerAnim?.cancel()
+        dragLayer.dismissOverlay()
+        applyDrawerProgress(0f)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            getSystemService(LauncherApps::class.java).unregisterCallback(pkgCb)
+        } catch (e: Exception) {
+        }
+        NotifService.onChange = null
+    }
+
+    inner class Root : FrameLayout(this@LauncherActivity) {
+        private var downX = 0f
+        private var downY = 0f
+        private var startP = 0f
+        private var swiping = false
+        private var vt: VelocityTracker? = null
+        private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop
+
+        private fun canSwipe(): Boolean = !drag.active && dragLayer.overlay == null
+
+        private fun begin(ev: MotionEvent) {
+            downX = ev.x
+            downY = ev.y
+            swiping = false
+            vt?.recycle()
+            vt = VelocityTracker.obtain()
+            vt?.addMovement(ev)
+        }
+
+        private fun detect(ev: MotionEvent, allowClose: Boolean) {
+            val dy = ev.y - downY
+            val dx = ev.x - downX
+            val closed = drawerProgress == 0f
+            val open = drawerProgress == 1f
+            if (closed && -dy > slop * 1.3f && -dy > abs(dx) * 1.5f) {
+                swiping = true
+                startP = 0f
+                downY = ev.y
+            } else if (allowClose && open && dy > slop && dy > abs(dx) * 1.5f && drawer.atTop()) {
+                swiping = true
+                startP = 1f
+                downY = ev.y
+            }
+        }
+
+        private fun finishSwipe() {
+            val v = vt
+            var vy = 0f
+            if (v != null) {
+                v.computeCurrentVelocity(1000)
+                vy = v.yVelocity
+            }
+            val to = if (vy < -900f) 1f else if (vy > 900f) 0f else if (drawerProgress > 0.45f) 1f else 0f
+            animateDrawer(to)
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (!canSwipe()) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> begin(ev)
+                MotionEvent.ACTION_MOVE -> {
+                    if (!swiping) {
+                        vt?.addMovement(ev)
+                        detect(ev, true)
+                        if (swiping) drawerAnim?.cancel()
+                    }
+                }
+            }
+            return swiping
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (!canSwipe() && !swiping) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    begin(ev)
+                    return drawerProgress == 0f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    vt?.addMovement(ev)
+                    if (!swiping) {
+                        detect(ev, false)
+                        if (swiping) drawerAnim?.cancel()
+                    }
+                    if (swiping) applyDrawerProgress(startP - (ev.y - downY) / (height * 0.5f))
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    vt?.addMovement(ev)
+                    if (swiping) finishSwipe()
+                    swiping = false
+                    vt?.recycle()
+                    vt = null
+                }
+            }
+            return swiping
+        }
+    }
+
+    inner class DragLayer : FrameLayout(this@LauncherActivity) {
+        var overlay: View? = null
+        private var onDismiss: (() -> Unit)? = null
+        private var swallow = false
+
+        fun show(v: View, dismiss: (() -> Unit)? = null) {
+            dismissOverlay()
+            overlay = v
+            onDismiss = dismiss
+            addView(v)
+        }
+
+        fun dismissOverlay() {
+            val o = overlay ?: return
+            overlay = null
+            removeView(o)
+            val d = onDismiss
+            onDismiss = null
+            d?.invoke()
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            val o = overlay ?: return false
+            if (drag.active) return false
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                val r = Rect()
+                o.getHitRect(r)
+                if (!r.contains(ev.x.toInt(), ev.y.toInt())) {
+                    dismissOverlay()
+                    swallow = true
+                    return true
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            val s = swallow
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
+            return s
+        }
+    }
+}
