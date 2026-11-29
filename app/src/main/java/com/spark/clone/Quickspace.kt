@@ -44,17 +44,16 @@ class Quickspace(ctx: Context) : LinearLayout(ctx) {
 
     init {
         orientation = VERTICAL
-        setPadding(context.dpi(26f), 0, context.dpi(26f), 0)
+        setPadding(context.dpi(25f), 0, context.dpi(25f), 0)
         msgRow.orientation = HORIZONTAL
         msgRow.gravity = Gravity.CENTER_VERTICAL
         val ip = LayoutParams(context.dpi(18f), context.dpi(18f))
-        ip.rightMargin = context.dpi(8f)
+        ip.rightMargin = context.dpi(7f)
         msgRow.addView(icon, ip)
         msgRow.addView(msg, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
-        val h = context.dpi(31f)
-        addView(greet, LayoutParams(LayoutParams.WRAP_CONTENT, h))
-        addView(date, LayoutParams(LayoutParams.WRAP_CONTENT, h))
-        addView(msgRow, LayoutParams(LayoutParams.WRAP_CONTENT, h))
+        addView(greet, LayoutParams(LayoutParams.WRAP_CONTENT, context.dpi(30.5f)))
+        addView(date, LayoutParams(LayoutParams.WRAP_CONTENT, context.dpi(30.5f)))
+        addView(msgRow, LayoutParams(LayoutParams.WRAP_CONTENT, context.dpi(26.7f)))
         date.setOnClickListener {
             try {
                 val i = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)

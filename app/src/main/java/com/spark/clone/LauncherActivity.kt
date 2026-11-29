@@ -1,5 +1,6 @@
 package com.spark.clone
 
+import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
@@ -39,6 +40,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.ViewTreeObserver
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -59,7 +62,7 @@ import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.ceil
 
-class PopRow(val label: String, val icon: Drawable?, val action: () -> Unit)
+class PopRow(val label: String, val icon: Drawable?, val glyph: Int = -1, val action: () -> Unit)
 
 class LauncherActivity : Activity() {
     companion object {
@@ -125,7 +128,7 @@ class LauncherActivity : Activity() {
     private val shake = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val a = Prefs.int("shake_action")
-            if (a == 0) return
+            if (a == 0 && !Prefs.bool("shake_reorganize")) return
             val x = e.values[0]
             val y = e.values[1]
             val z = e.values[2]
@@ -258,7 +261,7 @@ class LauncherActivity : Activity() {
         val top = Gravity.TOP or Gravity.START
         val bot = Gravity.BOTTOM or Gravity.START
         put(scrim, m, insetTop + dpi(48f), top, 0, 0, 0, 0)
-        put(quickspace, m, wc, top, 0, insetTop + dpi(70f), 0, 0)
+        put(quickspace, m, wc, top, 0, insetTop + dpi(68.5f), 0, 0)
         put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
         put(dots, m, dpi(16f), bot, 0, 0, 0, insetBottom + hotH + qsbH - dpi(6f))
         put(qsb, m, dpi(52f), bot, dpi(16f), 0, dpi(16f), insetBottom + hotH + dpi(6f))
@@ -490,14 +493,14 @@ class LauncherActivity : Activity() {
                 }
             })
         }
-        rows.add(PopRow("App info", null) { appInfo(cn) })
+        rows.add(PopRow("App info", null, GlyphView.INFO) { appInfo(cn) })
         if (fromDrawer) {
-            rows.add(PopRow("Hide app", null) {
+            rows.add(PopRow("Hide app", null, GlyphView.HIDE) {
                 Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
                 drawer.reload()
             })
         }
-        if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null) { uninstall(cn) })
+        if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null, GlyphView.TRASH) { uninstall(cn) })
         return rows
     }
 
@@ -505,30 +508,48 @@ class LauncherActivity : Activity() {
         if (rows.isEmpty()) return
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.background = rrect(C.CARD, dp(18f))
-        card.elevation = dp(8f)
-        card.setPadding(0, dpi(6f), 0, dpi(6f))
-        for (r in rows) {
+        card.minimumWidth = dpi(215f)
+        val big = dp(26f)
+        val small = dp(4f)
+        val n = rows.size
+        val ev = ArgbEvaluator()
+        for ((i, r) in rows.withIndex()) {
+            val t0 = if (i == 0) big else small
+            val b0 = if (i == n - 1) big else small
+            val radii = floatArrayOf(t0, t0, t0, t0, b0, b0, b0, b0)
+            val k = if (n == 1) 0.5f else i.toFloat() / (n - 1)
+            val fill = GradientDrawable()
+            fill.setColor(ev.evaluate(k, 0xFFFDF4F2.toInt(), 0xFFF4E1DE.toInt()) as Int)
+            fill.cornerRadii = radii
+            val mask = GradientDrawable()
+            mask.setColor(Color.BLACK)
+            mask.cornerRadii = radii
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dpi(18f), 0, dpi(22f), 0)
-            row.background = ripple()
+            row.setPadding(dpi(14f), 0, dpi(22f), 0)
+            row.background = rippleOn(fill, mask)
             if (r.icon != null) {
                 val iv = ImageView(this)
                 iv.setImageDrawable(r.icon)
-                row.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(14f) })
+                row.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
+            } else if (r.glyph >= 0) {
+                row.addView(GlyphView(this, r.glyph, C.TEXT), LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
+            } else {
+                row.setPadding(dpi(24f), 0, dpi(22f), 0)
             }
             val t = TextView(this)
             t.text = r.label
-            t.textSize = 15f
+            t.textSize = 14.5f
             t.setTextColor(C.TEXT)
             row.addView(t)
             row.setOnClickListener {
                 dragLayer.dismissOverlay()
                 r.action()
             }
-            card.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(48f)))
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
+            if (i > 0) lp.topMargin = dpi(2f)
+            card.addView(row, lp)
         }
         card.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val pw = card.measuredWidth
@@ -561,9 +582,9 @@ class LauncherActivity : Activity() {
     fun showWorkspaceMenu(x: Float, y: Float) {
         haptic()
         val rows = ArrayList<PopRow>()
-        rows.add(PopRow("Wallpapers", null) { openWallpapers() })
-        if (!Prefs.bool("lock_layout")) rows.add(PopRow("Widgets", null) { pickWidget() })
-        rows.add(PopRow("Home settings", null) { openSettings() })
+        rows.add(PopRow("Home settings", null, GlyphView.GEAR) { openSettings() })
+        if (!Prefs.bool("lock_layout")) rows.add(PopRow("Widgets", null, GlyphView.WIDGETS) { pickWidget() })
+        rows.add(PopRow("Wallpaper & style", null, GlyphView.PALETTE) { openWallpapers() })
         showPopup(null, rows, x, y)
     }
 
@@ -865,7 +886,44 @@ class LauncherActivity : Activity() {
         }
     }
 
+    fun reorganizeHome() {
+        if (drag.active || drawerProgress > 0f || Prefs.bool("lock_layout")) return
+        val pageIdx = workspace.page
+        val old = HashMap<Item, IntArray>()
+        val pg = workspace.pages[pageIdx]
+        for (i in 0 until pg.childCount) {
+            val v = pg.getChildAt(i)
+            val item = v.tag as? Item ?: continue
+            old[item] = intArrayOf(v.left, v.top)
+        }
+        if (!Model.reorganize()) return
+        Model.normalize()
+        Model.save()
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        rebindAll()
+        val lay = workspace.pages.getOrNull(pageIdx) ?: return
+        lay.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                lay.viewTreeObserver.removeOnPreDrawListener(this)
+                for (i in 0 until lay.childCount) {
+                    val v = lay.getChildAt(i)
+                    val item = v.tag as? Item ?: continue
+                    val o = old[item] ?: continue
+                    val dx = o[0] - v.left
+                    val dy = o[1] - v.top
+                    if (dx != 0 || dy != 0) {
+                        v.translationX = dx.toFloat()
+                        v.translationY = dy.toFloat()
+                        v.animate().translationX(0f).translationY(0f).setDuration(320).setInterpolator(DecelerateInterpolator()).start()
+                    }
+                }
+                return true
+            }
+        })
+    }
+
     private fun doShake(a: Int) {
+        if (Prefs.bool("shake_reorganize")) reorganizeHome()
         when (a) {
             1 -> toggleTorch()
             2 -> LockService.lock()
@@ -901,7 +959,7 @@ class LauncherActivity : Activity() {
             seenRev = Prefs.rev
             applyPrefs()
         }
-        if (Prefs.int("shake_action") != 0) {
+        if (Prefs.int("shake_action") != 0 || Prefs.bool("shake_reorganize")) {
             val sm = getSystemService(SensorManager::class.java)
             val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
             if (s != null) sm.registerListener(shake, s, SensorManager.SENSOR_DELAY_UI)

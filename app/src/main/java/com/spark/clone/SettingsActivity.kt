@@ -17,6 +17,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -164,7 +165,7 @@ class SettingsActivity : Activity() {
         t.text = label
         t.textSize = 14f
         t.setTextColor(C.RED)
-        t.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        t.fontVariationSettings = "'wght' 500"
         t.setPadding(dpi(25f), dpi(if (first) 40f else 30f), dpi(25f), dpi(6f))
         add(t)
     }
@@ -397,6 +398,7 @@ class SettingsActivity : Activity() {
         })
         sliderRow("Shake gesture actions", "shake_action", 0, 4, 1, "", true, listOf("Off", "Flashlight", "Lock screen", "App drawer", "Camera"))
         sliderRow("Shake gestures Intensity", "shake_intensity", 0, 16, 1, "")
+        switchRow("Shake to reorganize home", "Shake your device to fill empty gaps on the home screen", "shake_reorganize")
     }
 
     private fun drawerPage() {
@@ -404,7 +406,9 @@ class SettingsActivity : Activity() {
         body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(20f)))
         switchRow("App search bar", "Search bar on top of the app drawer", "drawer_search")
         switchRow("Icon labels in drawer", null, "drawer_labels")
-        sliderRow("Row height", "row_height", 75, 150, 5, " %")
+        val rows = Prefs.int("drawer_rows")
+        clickRow("App grid", Prefs.int("drawer_cols").toString() + " x " + (if (rows == 0) "Auto" else rows.toString())) { gridDialog() }
+        sliderRow("Row height", "row_height", 75, 150, 5, " %", rows == 0)
         sliderRow("Background opacity", "drawer_opacity", 0, 100, 5, " %")
     }
 
@@ -418,6 +422,48 @@ class SettingsActivity : Activity() {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 350)
         }
+    }
+
+    private fun gridDialog() {
+        val ll = LinearLayout(this)
+        ll.orientation = LinearLayout.HORIZONTAL
+        ll.gravity = Gravity.CENTER
+        ll.setPadding(dpi(24f), dpi(16f), dpi(24f), dpi(8f))
+        val cols = NumberPicker(this)
+        cols.minValue = 3
+        cols.maxValue = 8
+        cols.value = Prefs.int("drawer_cols").coerceIn(3, 8)
+        cols.wrapSelectorWheel = false
+        val rowVals = arrayOf("Auto") + (4..12).map { it.toString() }
+        val rows = NumberPicker(this)
+        rows.minValue = 0
+        rows.maxValue = rowVals.size - 1
+        rows.displayedValues = rowVals
+        val cur = Prefs.int("drawer_rows")
+        rows.value = if (cur <= 0) 0 else (cur - 3).coerceIn(1, rowVals.size - 1)
+        rows.wrapSelectorWheel = false
+        for ((label, np) in listOf("Columns" to cols, "Rows" to rows)) {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.gravity = Gravity.CENTER_HORIZONTAL
+            val t = TextView(this)
+            t.text = label
+            t.textSize = 14f
+            t.setTextColor(C.TEXT2)
+            c.addView(t)
+            c.addView(np)
+            ll.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("App grid")
+            .setView(ll)
+            .setPositiveButton("OK") { _, _ ->
+                Prefs.put("drawer_cols", cols.value)
+                Prefs.put("drawer_rows", if (rows.value == 0) 0 else rows.value + 3)
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun hiddenPage() {

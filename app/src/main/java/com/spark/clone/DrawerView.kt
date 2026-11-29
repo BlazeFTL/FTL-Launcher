@@ -2,6 +2,7 @@ package com.spark.clone
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
@@ -26,7 +27,9 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     private val edit = EditText(act)
     private val web = TextView(act)
     private val lens = GlyphView(act, GlyphView.LENS)
+    private val gridWrap = FrameLayout(act)
     val grid: GridView
+    private val thumb: ScrollThumb
     val adapter = Adapter()
     private var all: List<AppInfo> = emptyList()
     private var query = ""
@@ -42,25 +45,25 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         pill.gravity = Gravity.CENTER_VERTICAL
         val si = GlyphView(act, GlyphView.SEARCH, 0xFF5F6368.toInt())
         pill.addView(si, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply {
-            leftMargin = dpi(16f)
+            leftMargin = dpi(20f)
         })
         edit.hint = "Search this phone and more\u2026"
-        edit.textSize = 17f
+        edit.textSize = 13.5f
         edit.setTextColor(C.TEXT)
-        edit.setHintTextColor(0xFF5F5753.toInt())
+        edit.setHintTextColor(0xFF4F4745.toInt())
         edit.background = null
         edit.setSingleLine()
         edit.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        edit.setPadding(dpi(12f), 0, dpi(8f), 0)
+        edit.setPadding(dpi(17.5f), 0, dpi(8f), 0)
         pill.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         pill.addView(lens, LinearLayout.LayoutParams(dpi(28f), dpi(28f)).apply {
-            rightMargin = dpi(16f)
+            rightMargin = dpi(21f)
         })
-        val pp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(53f))
-        pp.setMargins(dpi(43f), 0, dpi(43f), dpi(13f))
+        val pp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(52f))
+        pp.setMargins(dpi(43f), 0, dpi(43f), dpi(12f))
         content.addView(pill, pp)
 
-        web.textSize = 16f
+        web.textSize = 15f
         web.setTextColor(C.TEXT)
         web.gravity = Gravity.CENTER_VERTICAL
         web.setPadding(dpi(43f), 0, dpi(43f), 0)
@@ -75,9 +78,20 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         }
         content.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(48f)))
 
-        grid = LayoutInflater.from(act).inflate(R.layout.drawer_grid, content, false) as GridView
+        content.addView(gridWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        grid = LayoutInflater.from(act).inflate(R.layout.drawer_grid, gridWrap, false) as GridView
+        grid.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         grid.adapter = adapter
-        content.addView(grid)
+        gridWrap.addView(grid)
+        thumb = ScrollThumb(act, grid)
+        gridWrap.addView(thumb, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        grid.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, scrollState: Int) {}
+            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
+                thumb.update()
+            }
+        })
+        grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> thumb.update() }
 
         lens.setOnClickListener {
             try {
@@ -110,15 +124,17 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         val a = Prefs.int("drawer_opacity") * 255 / 100
         bg.setBackgroundColor(Color.argb(a, 251, 238, 236))
         pill.visibility = if (Prefs.bool("drawer_search")) View.VISIBLE else View.GONE
-        val r = dp(26.5f) * Prefs.int("qsb_radius") / 100f
+        val r = dp(26f) * Prefs.int("qsb_radius") / 100f
         pill.background = rrect(Color.WHITE, r)
         lens.mono = false
+        grid.numColumns = Prefs.int("drawer_cols").coerceIn(3, 8)
         adapter.notifyDataSetChanged()
+        thumb.post { thumb.update() }
     }
 
     fun setInsets(top: Int, bottom: Int) {
         content.setPadding(0, top + dpi(20f), 0, bottom)
-        grid.setPadding(0, 0, 0, dpi(8f))
+        grid.setPadding(0, 0, dpi(6f), dpi(8f))
     }
 
     fun reload() {
@@ -133,6 +149,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         adapter.notifyDataSetChanged()
         web.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
         web.text = "Search web for \u201c" + query.trim() + "\u201d"
+        thumb.post { thumb.update() }
     }
 
     fun atTop(): Boolean = !grid.canScrollVertically(-1)
@@ -156,6 +173,15 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         grid.setSelection(0)
     }
 
+    private fun rowHeightPx(): Int {
+        val rows = Prefs.int("drawer_rows")
+        if (rows <= 0) return act.dpi(117f * Prefs.int("row_height") / 100f)
+        val h = if (act.root.height > 0) act.root.height else resources.displayMetrics.heightPixels
+        val top = act.insetTop + act.dpi(20f) + (if (Prefs.bool("drawer_search")) act.dpi(64f) else 0)
+        val avail = h - top - act.insetBottom - act.dpi(8f)
+        return maxOf(act.dpi(64f), avail / rows)
+    }
+
     inner class Adapter : BaseAdapter() {
         var data: List<AppInfo> = emptyList()
 
@@ -164,12 +190,11 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         override fun getItemId(position: Int): Long = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val rowH = act.dpi(120f * Prefs.int("row_height") / 100f)
             val v = (convertView as? BubbleView) ?: BubbleView(act)
-            v.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowH)
+            v.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowHeightPx())
             val app = data[position]
             v.style(BubbleView.DARK)
-            v.icon = android.graphics.drawable.BitmapDrawable(act.resources, IconCache.get(act, app.cn, true))
+            v.icon = BitmapDrawable(act.resources, IconCache.get(act, app.cn, true))
             v.label = app.label
             v.dot = act.hasDot(app.cn)
             v.setOnClickListener { act.launch(app.cn, v) }

@@ -38,9 +38,12 @@ object Prefs {
         "label_lines" to 1,
         "shake_action" to 0,
         "shake_intensity" to 4,
+        "shake_reorganize" to false,
         "drawer_search" to true,
         "drawer_labels" to true,
         "row_height" to 100,
+        "drawer_cols" to 6,
+        "drawer_rows" to 0,
         "drawer_opacity" to 80,
         "rotation" to false,
         "vibration" to 0

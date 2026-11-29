@@ -162,6 +162,37 @@ object Model {
         for (i in items) if (i.container == WORKSPACE) i.screen = map[i.screen] ?: 0
     }
 
+    fun reorganize(): Boolean {
+        val ws = items.filter { it.container == WORKSPACE }
+        val widgets = ws.filter { it.type == Item.WIDGET }
+        val movable = ws.filter { it.type != Item.WIDGET }.sortedWith(compareBy<Item>({ it.screen }, { it.y }, { it.x }))
+        var changed = false
+        var screen = 0
+        var idx = 0
+        for (m in movable) {
+            while (true) {
+                if (idx >= COLS * ROWS) {
+                    screen++
+                    idx = 0
+                }
+                val x = idx % COLS
+                val y = idx / COLS
+                if (widgets.none { w -> w.screen == screen && x >= w.x && x < w.x + w.sx && y >= w.y && y < w.y + w.sy }) break
+                idx++
+            }
+            val x = idx % COLS
+            val y = idx / COLS
+            if (m.screen != screen || m.x != x || m.y != y) {
+                changed = true
+                m.screen = screen
+                m.x = x
+                m.y = y
+            }
+            idx++
+        }
+        return changed
+    }
+
     fun pages(): Int {
         var m = 0
         for (i in items) if (i.container == WORKSPACE) m = maxOf(m, i.screen + 1)

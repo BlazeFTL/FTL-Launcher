@@ -121,6 +121,7 @@ class BubbleView(ctx: Context) : View(ctx) {
             layout = null
             return
         }
+        tp.typeface = Fonts.regular(context)
         tp.textSize = textPx
         tp.color = textColor
         if (shadow) tp.setShadowLayer(context.dp(2f), 0f, context.dp(1f), 0x99000000.toInt()) else tp.clearShadowLayer()

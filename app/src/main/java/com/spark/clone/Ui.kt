@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import android.widget.AbsListView
+import android.widget.GridView
 
 class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var mono: Boolean = false) : View(ctx) {
     companion object {
@@ -18,6 +20,12 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         const val LENS = 2
         const val RESET = 3
         const val WARN = 4
+        const val GEAR = 5
+        const val WIDGETS = 6
+        const val PALETTE = 7
+        const val INFO = 8
+        const val TRASH = 9
+        const val HIDE = 10
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,6 +57,38 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
             }
             LENS -> drawLens(c, s)
             RESET -> drawReset(c, s)
+            GEAR -> drawGear(c, s)
+            WIDGETS -> drawWidgets(c, s)
+            PALETTE -> drawPalette(c, s)
+            INFO -> {
+                p.strokeWidth = s * 0.08f
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.38f, p)
+                c.drawLine(s * 0.5f, s * 0.46f, s * 0.5f, s * 0.7f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(s * 0.5f, s * 0.31f, s * 0.05f, p)
+            }
+            TRASH -> {
+                p.strokeWidth = s * 0.08f
+                c.drawLine(s * 0.2f, s * 0.28f, s * 0.8f, s * 0.28f, p)
+                val h = Path()
+                h.moveTo(s * 0.4f, s * 0.28f)
+                h.lineTo(s * 0.4f, s * 0.18f)
+                h.lineTo(s * 0.6f, s * 0.18f)
+                h.lineTo(s * 0.6f, s * 0.28f)
+                c.drawPath(h, p)
+                val b = Path()
+                b.moveTo(s * 0.27f, s * 0.34f)
+                b.lineTo(s * 0.32f, s * 0.82f)
+                b.lineTo(s * 0.68f, s * 0.82f)
+                b.lineTo(s * 0.73f, s * 0.34f)
+                c.drawPath(b, p)
+            }
+            HIDE -> {
+                p.strokeWidth = s * 0.08f
+                c.drawOval(RectF(s * 0.1f, s * 0.3f, s * 0.9f, s * 0.7f), p)
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.09f, p)
+                c.drawLine(s * 0.2f, s * 0.84f, s * 0.8f, s * 0.16f, p)
+            }
             WARN -> {
                 val path = Path()
                 path.moveTo(s * 0.5f, s * 0.12f)
@@ -63,6 +103,45 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
             }
         }
         c.restore()
+    }
+
+    private fun drawGear(c: Canvas, s: Float) {
+        p.strokeWidth = s * 0.08f
+        c.drawCircle(s * 0.5f, s * 0.5f, s * 0.26f, p)
+        c.drawCircle(s * 0.5f, s * 0.5f, s * 0.09f, p)
+        p.strokeWidth = s * 0.13f
+        p.strokeCap = Paint.Cap.BUTT
+        for (i in 0..7) {
+            val a = Math.toRadians(i * 45.0)
+            val cs = Math.cos(a).toFloat()
+            val sn = Math.sin(a).toFloat()
+            c.drawLine(s * 0.5f + cs * s * 0.31f, s * 0.5f + sn * s * 0.31f, s * 0.5f + cs * s * 0.4f, s * 0.5f + sn * s * 0.4f, p)
+        }
+    }
+
+    private fun drawWidgets(c: Canvas, s: Float) {
+        p.strokeWidth = s * 0.075f
+        val r = s * 0.04f
+        c.drawRoundRect(RectF(s * 0.13f, s * 0.13f, s * 0.43f, s * 0.43f), r, r, p)
+        c.drawRoundRect(RectF(s * 0.13f, s * 0.57f, s * 0.43f, s * 0.87f), r, r, p)
+        c.drawRoundRect(RectF(s * 0.57f, s * 0.57f, s * 0.87f, s * 0.87f), r, r, p)
+        val d = Path()
+        d.moveTo(s * 0.72f, s * 0.1f)
+        d.lineTo(s * 0.92f, s * 0.3f)
+        d.lineTo(s * 0.72f, s * 0.5f)
+        d.lineTo(s * 0.52f, s * 0.3f)
+        d.close()
+        c.drawPath(d, p)
+    }
+
+    private fun drawPalette(c: Canvas, s: Float) {
+        p.strokeWidth = s * 0.08f
+        c.drawCircle(s * 0.5f, s * 0.5f, s * 0.38f, p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(s * 0.3f, s * 0.5f, s * 0.05f, p)
+        c.drawCircle(s * 0.38f, s * 0.33f, s * 0.05f, p)
+        c.drawCircle(s * 0.58f, s * 0.3f, s * 0.05f, p)
+        c.drawCircle(s * 0.72f, s * 0.46f, s * 0.05f, p)
     }
 
     private fun drawLens(c: Canvas, s: Float) {
@@ -283,3 +362,63 @@ class GestureArt(ctx: Context) : View(ctx) {
 }
 
 class RowDivider(ctx: Context) : View(ctx)
+
+class ScrollThumb(ctx: Context, private val grid: GridView) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.RED }
+    private var frac = 0f
+    private var maxRow = 1
+    private var show = false
+    private var dragging = false
+
+    fun update() {
+        val total = grid.adapter?.count ?: 0
+        val cols = maxOf(1, grid.numColumns)
+        val rows = (total + cols - 1) / cols
+        val ch = grid.getChildAt(0)
+        val rh = maxOf(1, ch?.height ?: 1)
+        val first = grid.firstVisiblePosition / cols
+        val off = if (ch != null) -ch.top.toFloat() / rh else 0f
+        val vis = maxOf(1, grid.height / rh)
+        maxRow = maxOf(1, rows - vis)
+        frac = ((first + off) / maxRow).coerceIn(0f, 1f)
+        show = rows > vis
+        invalidate()
+    }
+
+    private fun thumbH(): Float = dp(51f)
+
+    override fun onDraw(c: Canvas) {
+        if (!show) return
+        val w = dp(6f)
+        val top = frac * (height - thumbH())
+        c.drawRoundRect(width - w, top, width + w, top + thumbH(), w / 2f, w / 2f, p)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!show) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val top = frac * (height - thumbH())
+                if (e.x < width - dp(28f) || e.y < top - dp(12f) || e.y > top + thumbH() + dp(12f)) return false
+                dragging = true
+                parent.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return false
+                val f = ((e.y - thumbH() / 2f) / (height - thumbH())).coerceIn(0f, 1f)
+                val cols = maxOf(1, grid.numColumns)
+                grid.setSelection(Math.round(f * maxRow) * cols)
+                frac = f
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                update()
+                return true
+            }
+        }
+        return false
+    }
+}

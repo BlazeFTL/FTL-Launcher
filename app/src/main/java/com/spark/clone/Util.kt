@@ -43,6 +43,8 @@ fun topRect(color: Int, r: Float): GradientDrawable = GradientDrawable().apply {
     cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
 }
 
+fun rippleOn(content: Drawable, mask: Drawable): Drawable = RippleDrawable(ColorStateList.valueOf(0x1F000000), content, mask)
+
 fun ripple(): Drawable = RippleDrawable(ColorStateList.valueOf(0x1F000000), null, ColorDrawable(Color.BLACK))
 
 @Suppress("DEPRECATION")

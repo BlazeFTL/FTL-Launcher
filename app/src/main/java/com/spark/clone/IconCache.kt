@@ -107,7 +107,7 @@ object IconCache {
     private val THEME_BG = 0xFFF6DDD9.toInt()
     private val THEME_FG = 0xFF7A2E27.toInt()
 
-    fun size(ctx: Context): Int = ctx.dpi(48f * Prefs.int("icon_size") / 100f)
+    fun size(ctx: Context): Int = ctx.dpi(45f * Prefs.int("icon_size") / 100f)
 
     fun refresh(ctx: Context) {
         val n = Prefs.str("icon_pack")
