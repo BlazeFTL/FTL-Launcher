@@ -186,7 +186,9 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
                     goTo(t, true, -vx)
                 } else if (!longFired) {
                     val now = System.currentTimeMillis()
-                    if (now - lastTap < 300) {
+                    if (act.quickspace.tap(downRawX, downRawY)) {
+                        lastTap = 0
+                    } else if (now - lastTap < 300) {
                         lastTap = 0
                         act.onDoubleTap()
                     } else {

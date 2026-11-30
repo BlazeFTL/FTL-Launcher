@@ -26,6 +26,7 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         const val INFO = 8
         const val TRASH = 9
         const val HIDE = 10
+        const val CLOSE = 11
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -92,6 +93,11 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
                 b.lineTo(s * 0.68f, s * 0.82f)
                 b.lineTo(s * 0.73f, s * 0.34f)
                 c.drawPath(b, p)
+            }
+            CLOSE -> {
+                p.strokeWidth = s * 0.09f
+                c.drawLine(s * 0.22f, s * 0.22f, s * 0.78f, s * 0.78f, p)
+                c.drawLine(s * 0.78f, s * 0.22f, s * 0.22f, s * 0.78f, p)
             }
             HIDE -> {
                 p.strokeWidth = s * 0.08f

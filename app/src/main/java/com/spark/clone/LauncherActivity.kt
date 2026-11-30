@@ -1,7 +1,9 @@
 package com.spark.clone
 
 import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.KeyguardManager
@@ -77,6 +79,9 @@ class LauncherActivity : Activity() {
     lateinit var drawer: DrawerView
     lateinit var dragLayer: DragLayer
     lateinit var dropBar: DropBar
+    lateinit var cards: PageCards
+    private var dragF = 0f
+    private var dragAnim: ValueAnimator? = null
     lateinit var drag: DragController
     lateinit var host: AppWidgetHost
     lateinit var awm: AppWidgetManager
@@ -187,9 +192,11 @@ class LauncherActivity : Activity() {
         dots = PageDots(this)
         buildQsb()
         dropBar = DropBar(this)
+        cards = PageCards(this)
         drawer = DrawerView(this)
         dragLayer = DragLayer()
         root.addView(scrim)
+        root.addView(cards)
         root.addView(quickspace)
         root.addView(workspace)
         root.addView(dots)
@@ -258,7 +265,7 @@ class LauncherActivity : Activity() {
         val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
         val hotH = dpi(72f)
         val qsbH = if (Prefs.bool("qsb")) dpi(64f) else 0
-        val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(200f)
+        val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(8f)
         val wsH = maxOf(minOf(dpi(102f) * ROWS, avail), dpi(300f))
         fun put(v: View, w: Int, hh: Int, g: Int, l: Int, t: Int, r: Int, b: Int) {
             val p = FrameLayout.LayoutParams(w, hh, g)
@@ -271,11 +278,12 @@ class LauncherActivity : Activity() {
         val bot = Gravity.BOTTOM or Gravity.START
         put(scrim, m, insetTop + dpi(48f), top, 0, 0, 0, 0)
         put(quickspace, m, wc, top, 0, insetTop + dpi(68.5f), 0, 0)
+        put(cards, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
         put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
         put(dots, m, dpi(16f), bot, 0, 0, 0, insetBottom + hotH + qsbH - dpi(6f))
         put(qsb, m, dpi(52f), bot, dpi(16f), 0, dpi(16f), insetBottom + hotH + dpi(6f))
         put(hotseat, m, hotH, bot, 0, 0, 0, insetBottom)
-        put(dropBar, m, dpi(52f), top, 0, insetTop + dpi(8f), 0, 0)
+        put(dropBar, wc, dpi(56f), Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, insetTop + dpi(34f), 0, 0)
         put(drawer, m, m, top, 0, 0, 0, 0)
         put(dragLayer, m, m, top, 0, 0, 0, 0)
         drawer.setInsets(insetTop, maxOf(insetBottom, imeBottom))
@@ -322,7 +330,40 @@ class LauncherActivity : Activity() {
         Model.normalize()
         Model.save()
         dropBar.hide()
+        animateDragMode(false)
         rebindAll()
+    }
+
+    private fun animateDragMode(on: Boolean) {
+        dragAnim?.cancel()
+        val a = ValueAnimator.ofFloat(dragF, if (on) 1f else 0f)
+        a.duration = if (on) 220L else 200L
+        a.interpolator = DecelerateInterpolator()
+        a.addUpdateListener { setDragMode(it.animatedValue as Float) }
+        dragAnim = a
+        a.start()
+    }
+
+    private fun setDragMode(f: Float) {
+        dragF = f
+        val k = 0.85f
+        val s = 1f + (k - 1f) * f
+        val py = workspace.top + workspace.height / 2f
+        val target = insetTop + dpi(34f) + dpi(56f) + dpi(17f)
+        val ty = (target - (workspace.top + workspace.height * (1f - k) / 2f)) * f
+        val px = root.width / 2f
+        for (v in arrayOf<View>(workspace, quickspace, cards)) {
+            v.pivotX = px - v.left
+            v.pivotY = py - v.top
+            v.scaleX = s
+            v.scaleY = s
+            v.translationY = ty
+        }
+        quickspace.translationX = -workspace.scrollX * s
+        cards.f = f
+        cards.visibility = if (f > 0f) View.VISIBLE else View.GONE
+        cards.invalidate()
+        dots.setBar(f)
     }
 
     fun createView(item: Item, mode: Int = BubbleView.DESK): View {
@@ -409,6 +450,7 @@ class LauncherActivity : Activity() {
         val remove = it != null
         val info = (it != null && it.type == Item.APP) || drag.app != null
         dropBar.show(remove, info)
+        animateDragMode(true)
     }
 
     fun removeItem(it: Item) {
@@ -510,7 +552,20 @@ class LauncherActivity : Activity() {
             })
         }
         if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null, GlyphView.TRASH) { uninstall(cn) })
+        val pkg = cn.packageName
+        if (!Prefs.bool("lock_layout") && awm.installedProviders.any { it.provider.packageName == pkg }) {
+            rows.add(PopRow("Widgets", null, GlyphView.WIDGETS) { pickWidget(pkg) })
+        }
+        if (pkg != packageName) rows.add(PopRow("Kill", null, GlyphView.CLOSE) { killApp(cn) })
         return rows
+    }
+
+    private fun killApp(cn: ComponentName) {
+        try {
+            getSystemService(ActivityManager::class.java).killBackgroundProcesses(cn.packageName)
+            toast("Killed " + Model.label(cn))
+        } catch (e: Exception) {
+        }
     }
 
     fun showPopup(anchor: View?, rows: List<PopRow>, atX: Float = 0f, atY: Float = 0f) {
@@ -521,14 +576,12 @@ class LauncherActivity : Activity() {
         val big = dp(26f)
         val small = dp(4f)
         val n = rows.size
-        val ev = ArgbEvaluator()
         for ((i, r) in rows.withIndex()) {
             val t0 = if (i == 0) big else small
             val b0 = if (i == n - 1) big else small
             val radii = floatArrayOf(t0, t0, t0, t0, b0, b0, b0, b0)
-            val k = if (n == 1) 0.5f else i.toFloat() / (n - 1)
             val fill = GradientDrawable()
-            fill.setColor(ev.evaluate(k, 0xFFFDF4F2.toInt(), 0xFFF4E1DE.toInt()) as Int)
+            fill.setColor(0xFFFCF5F3.toInt())
             fill.cornerRadii = radii
             val mask = GradientDrawable()
             mask.setColor(Color.BLACK)
@@ -562,30 +615,55 @@ class LauncherActivity : Activity() {
         }
         card.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val pw = card.measuredWidth
-        val ph = card.measuredHeight
+        val ah = if (anchor != null) dpi(8f) else 0
+        val ph = card.measuredHeight + ah
         val w = root.width
         val h = root.height
         val rl = IntArray(2)
         dragLayer.getLocationOnScreen(rl)
         var x: Int
         var y: Int
+        var above = true
+        var cx = 0
         if (anchor != null) {
             val loc = IntArray(2)
             anchor.getLocationOnScreen(loc)
-            x = loc[0] - rl[0] + anchor.width / 2 - pw / 2
-            y = loc[1] - rl[1] - ph - dpi(6f)
-            if (y < insetTop + dpi(8f)) y = loc[1] - rl[1] + anchor.height + dpi(6f)
+            cx = loc[0] - rl[0] + (anchor.width * anchor.scaleX / 2).toInt()
+            x = cx - pw / 2
+            y = loc[1] - rl[1] - ph - dpi(2f)
+            if (y < insetTop + dpi(8f)) {
+                y = loc[1] - rl[1] + anchor.height + dpi(2f)
+                above = false
+            }
         } else {
             x = (atX - rl[0] - pw / 2).toInt()
             y = (atY - rl[1] - ph - dpi(12f)).toInt()
         }
         x = minOf(maxOf(x, dpi(8f)), w - pw - dpi(8f))
         y = minOf(maxOf(y, insetTop), h - ph - insetBottom)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        if (anchor != null) {
+            val aw = dpi(22f)
+            val ax = minOf(maxOf(cx - x, dpi(30f)), pw - dpi(30f))
+            val arrow = ArrowView(this, !above)
+            val alp = LinearLayout.LayoutParams(aw, ah)
+            alp.leftMargin = ax - aw / 2
+            if (above) {
+                box.addView(card)
+                box.addView(arrow, alp)
+            } else {
+                box.addView(arrow, alp)
+                box.addView(card)
+            }
+        } else {
+            box.addView(card)
+        }
         val lp = FrameLayout.LayoutParams(pw, ph)
         lp.leftMargin = x
         lp.topMargin = y
-        card.layoutParams = lp
-        dragLayer.show(card)
+        box.layoutParams = lp
+        dragLayer.show(box)
     }
 
     fun showWorkspaceMenu(x: Float, y: Float) {
@@ -665,10 +743,15 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun pickWidget() {
+    private fun pickWidget(pkg: String? = null) {
         val pm = packageManager
-        val list = awm.installedProviders.sortedBy { it.loadLabel(pm).lowercase() }
+        val list = awm.installedProviders.filter { pkg == null || it.provider.packageName == pkg }.sortedBy { it.loadLabel(pm).lowercase() }
+        if (list.isEmpty()) {
+            toast("No widgets")
+            return
+        }
         val names = list.map { p ->
+            if (pkg != null) return@map p.loadLabel(pm).toString()
             val app = try {
                 pm.getApplicationLabel(pm.getApplicationInfo(p.provider.packageName, 0)).toString()
             } catch (e: Exception) {
@@ -759,9 +842,12 @@ class LauncherActivity : Activity() {
     }
 
     fun onWorkspaceScroll(sx: Int, w: Int, n: Int) {
-        if (w <= 0 || !::dots.isInitialized || !::quickspace.isInitialized || !::root.isInitialized) return
+        if (w <= 0 || !::dots.isInitialized || !::quickspace.isInitialized || !::root.isInitialized || !::cards.isInitialized) return
         pageFade = (1f - sx.toFloat() / w).coerceIn(0f, 1f)
-        quickspace.translationX = -sx.toFloat()
+        quickspace.translationX = -sx.toFloat() * workspace.scaleX
+        cards.scroll = sx
+        cards.pages = n
+        cards.invalidate()
         applyAlphas()
         dots.update(n, sx.toFloat() / w)
         updateWallpaperOffset(sx, w, n)
@@ -817,6 +903,7 @@ class LauncherActivity : Activity() {
     private fun applyAlphas() {
         val a = (1f - drawerProgress / 0.4f).coerceIn(0f, 1f)
         workspace.alpha = a
+        cards.alpha = a
         hotseat.alpha = a
         dots.alpha = a
         qsb.alpha = a

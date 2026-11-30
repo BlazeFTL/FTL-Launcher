@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.RectF
@@ -191,7 +192,11 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
     private var hy = -1
     private var hsx = 1
     private var hsy = 1
-    private val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
+    private val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = ctx.dp(2.5f)
+    }
 
     init {
         setWillNotDraw(false)
@@ -247,10 +252,10 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
         if (hx < 0) return
         val cw = width.toFloat() / cols
         val ch = height.toFloat() / rows
-        val pad = context.dp(4f)
+        val pad = context.dp(6f) + hp.strokeWidth / 2f
         c.drawRoundRect(
             hx * cw + pad, hy * ch + pad, (hx + hsx) * cw - pad, (hy + hsy) * ch - pad,
-            context.dp(16f), context.dp(16f), hp
+            context.dp(22f), context.dp(22f), hp
         )
     }
 }
@@ -258,7 +263,13 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
 class PageDots(ctx: Context) : View(ctx) {
     private var n = 1
     private var pos = 0f
+    private var barF = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun setBar(f: Float) {
+        barF = f
+        invalidate()
+    }
 
     fun update(count: Int, position: Float) {
         n = count
@@ -274,11 +285,75 @@ class PageDots(ctx: Context) : View(ctx) {
         val total = (n - 1) * gap
         val x0 = (width - total) / 2f
         val cy = height / 2f
-        for (i in 0 until n) {
-            val d = Math.abs(i - pos).coerceAtMost(1f)
-            p.color = Color.WHITE
-            p.alpha = (110 + 145 * (1f - d)).toInt()
-            c.drawCircle(x0 + i * gap, cy, r + dp(1.5f) * (1f - d), p)
+        if (barF < 1f) {
+            for (i in 0 until n) {
+                val d = Math.abs(i - pos).coerceAtMost(1f)
+                p.color = Color.WHITE
+                p.alpha = ((110 + 145 * (1f - d)) * (1f - barF)).toInt()
+                c.drawCircle(x0 + i * gap, cy, r + dp(1.5f) * (1f - d), p)
+            }
         }
+        if (barF > 0f) {
+            val bw = width.toFloat() / n
+            p.color = Color.WHITE
+            p.alpha = (210 * barF).toInt()
+            c.drawRoundRect(pos * bw, cy - dp(1f), pos * bw + bw, cy + dp(1f), dp(1f), dp(1f), p)
+        }
+    }
+}
+
+class PageCards(ctx: Context) : View(ctx) {
+    var f = 0f
+    var scroll = 0
+    var pages = 1
+    private val rect = RectF()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.RED }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = C.RED
+        style = Paint.Style.STROKE
+        strokeWidth = ctx.dp(2f)
+    }
+
+    init {
+        visibility = GONE
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (f <= 0f) return
+        val w = width.toFloat()
+        val inset = context.dp(7f)
+        val r = context.dp(32f)
+        val sw = stroke.strokeWidth / 2f
+        fill.alpha = (71 * f).toInt()
+        stroke.alpha = (255 * f).toInt()
+        for (i in 0 until pages) {
+            val l = i * w - scroll + inset
+            val rr = (i + 1) * w - scroll - inset
+            if (rr < 0f || l > w) continue
+            rect.set(l + sw, sw, rr - sw, height - sw)
+            c.drawRoundRect(rect, r, r, fill)
+            c.drawRoundRect(rect, r, r, stroke)
+        }
+    }
+}
+
+class ArrowView(ctx: Context, private val up: Boolean) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFCF5F3.toInt() }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val path = Path()
+        if (up) {
+            path.moveTo(0f, h)
+            path.lineTo(w / 2f, 0f)
+            path.lineTo(w, h)
+        } else {
+            path.moveTo(0f, 0f)
+            path.lineTo(w / 2f, h)
+            path.lineTo(w, 0f)
+        }
+        path.close()
+        c.drawPath(path, p)
     }
 }

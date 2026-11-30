@@ -65,6 +65,15 @@ class Quickspace(ctx: Context) : LinearLayout(ctx) {
         refresh()
     }
 
+    fun tap(rx: Float, ry: Float): Boolean {
+        if (visibility != VISIBLE || alpha < 0.5f) return false
+        val l = IntArray(2)
+        date.getLocationOnScreen(l)
+        if (rx < l[0] || rx > l[0] + date.width || ry < l[1] || ry > l[1] + date.height) return false
+        date.performClick()
+        return true
+    }
+
     private fun line(): TextView = TextView(context).apply {
         textSize = 17f
         setTextColor(Color.WHITE)

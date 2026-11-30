@@ -12,7 +12,9 @@ import org.json.JSONObject
 const val WORKSPACE = -100L
 const val HOTSEAT = -101L
 const val COLS = 6
-const val ROWS = 5
+const val ROWS = 10
+const val HOME_ROWS = 5
+const val BASE = ROWS - HOME_ROWS
 
 class AppInfo(val cn: ComponentName, val label: String)
 
@@ -95,6 +97,10 @@ object Model {
         } else {
             defaultLayout(ctx)
         }
+        if (!Prefs.sp.getBoolean("grid10", false)) {
+            if (s != null) for (i in items) if (i.container == WORKSPACE) i.y += BASE
+            Prefs.sp.edit().putBoolean("grid10", true).apply()
+        }
         nextId = (items.maxOfOrNull { it.id } ?: 0L) + 1
         val valid = apps.map { it.cn }.toSet()
         items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
@@ -171,17 +177,17 @@ object Model {
         var idx = 0
         for (m in movable) {
             while (true) {
-                if (idx >= COLS * ROWS) {
+                if (idx >= COLS * HOME_ROWS) {
                     screen++
                     idx = 0
                 }
                 val x = idx % COLS
-                val y = idx / COLS
+                val y = BASE + idx / COLS
                 if (widgets.none { w -> w.screen == screen && x >= w.x && x < w.x + w.sx && y >= w.y && y < w.y + w.sy }) break
                 idx++
             }
             val x = idx % COLS
-            val y = idx / COLS
+            val y = BASE + idx / COLS
             if (m.screen != screen || m.x != x || m.y != y) {
                 changed = true
                 m.screen = screen
@@ -222,7 +228,8 @@ object Model {
     fun findSpace(sx: Int, sy: Int): Triple<Int, Int, Int>? {
         if (sx > COLS || sy > ROWS) return null
         for (s in 0..pages()) {
-            for (y in 0..ROWS - sy) {
+            val ys = (BASE..ROWS - sy).toList() + (0 until minOf(BASE, ROWS - sy + 1)).toList()
+            for (y in ys) {
                 for (x in 0..COLS - sx) {
                     if (areaFree(WORKSPACE, s, x, y, sx, sy, null)) return Triple(s, x, y)
                 }

@@ -2,6 +2,9 @@ package com.spark.clone
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
@@ -18,34 +21,46 @@ class DropBar(private val act: LauncherActivity) : LinearLayout(act) {
         const val UNINSTALL = 2
     }
 
-    private val tvs = ArrayList<TextView>()
+    private val pills = ArrayList<LinearLayout>()
     private var hovered = -2
-    private val idle = 0xCC2B2220.toInt()
+
+    private fun pillBg(on: Boolean): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(28f)
+        setColor(if (on) C.RED else 0)
+        setStroke(dpi(2f), if (on) C.RED else Color.WHITE)
+    }
 
     init {
         orientation = HORIZONTAL
+        gravity = Gravity.CENTER
         visibility = View.GONE
         alpha = 0f
-        setPadding(dpi(10f), 0, dpi(10f), 0)
-        for ((i, n) in listOf("Remove", "App info", "Uninstall").withIndex()) {
+        for ((tag, name, glyph) in listOf(Triple(REMOVE, "Remove", GlyphView.CLOSE), Triple(UNINSTALL, "Uninstall", GlyphView.TRASH))) {
+            val p = LinearLayout(act)
+            p.orientation = HORIZONTAL
+            p.gravity = Gravity.CENTER_VERTICAL
+            p.setPadding(dpi(15f), 0, dpi(16f), 0)
+            p.minimumWidth = dpi(117f)
+            p.background = pillBg(false)
+            p.tag = tag
+            p.addView(GlyphView(act, glyph, Color.WHITE), LayoutParams(dpi(22f), dpi(22f)))
             val t = TextView(act)
-            t.text = n
-            t.textSize = 14f
-            t.setTextColor(0xFFFFFFFF.toInt())
-            t.gravity = android.view.Gravity.CENTER
-            t.background = rrect(idle, dp(24f))
-            t.tag = i
-            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
-            lp.setMargins(dpi(6f), 0, dpi(6f), 0)
-            addView(t, lp)
-            tvs.add(t)
+            t.text = name
+            t.textSize = 17f
+            t.typeface = Fonts.regular(act)
+            t.setTextColor(Color.WHITE)
+            t.setPadding(dpi(3f), 0, 0, 0)
+            p.addView(t, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            lp.setMargins(dpi(15f), 0, dpi(15f), 0)
+            addView(p, lp)
+            pills.add(p)
         }
     }
 
     fun show(remove: Boolean, info: Boolean) {
-        tvs[0].visibility = if (remove) View.VISIBLE else View.GONE
-        tvs[1].visibility = if (info) View.VISIBLE else View.GONE
-        tvs[2].visibility = if (info) View.VISIBLE else View.GONE
+        pills[0].visibility = if (remove) View.VISIBLE else View.GONE
+        pills[1].visibility = if (info) View.VISIBLE else View.GONE
         hovered = -2
         hover(-1f, -1f)
         visibility = View.VISIBLE
@@ -59,7 +74,7 @@ class DropBar(private val act: LauncherActivity) : LinearLayout(act) {
 
     fun hit(rx: Float, ry: Float): Int {
         val loc = IntArray(2)
-        for (t in tvs) {
+        for (t in pills) {
             if (t.visibility != View.VISIBLE) continue
             t.getLocationOnScreen(loc)
             if (rx >= loc[0] && rx <= loc[0] + t.width && ry >= loc[1] && ry <= loc[1] + t.height) return t.tag as Int
@@ -71,7 +86,7 @@ class DropBar(private val act: LauncherActivity) : LinearLayout(act) {
         val h = hit(rx, ry)
         if (h == hovered) return
         hovered = h
-        for (t in tvs) t.background = rrect(if ((t.tag as Int) == h) C.RED else idle, dp(24f))
+        for (t in pills) t.background = pillBg((t.tag as Int) == h)
     }
 }
 
@@ -147,7 +162,7 @@ class DragController(private val act: LauncherActivity) {
         val it = item
         cell.layout.setHover(cell.x, cell.y, it?.sx ?: 1, it?.sy ?: 1)
         val w = act.root.width
-        val dir = if (rx < act.dp(28f)) -1 else if (rx > w - act.dp(28f)) 1 else 0
+        val dir = if (rx < act.dp(34f)) -1 else if (rx > w - act.dp(34f)) 1 else 0
         if (dir != edgeDir) {
             act.root.removeCallbacks(edgeRun)
             edgeDir = dir
@@ -204,8 +219,9 @@ class DragController(private val act: LauncherActivity) {
         val layout = if (hot) act.hotseat else act.workspace.currentLayout()
         val loc = IntArray(2)
         layout.getLocationOnScreen(loc)
-        val cw = layout.width.toFloat() / layout.cols
-        val ch = layout.height.toFloat() / layout.rows
+        val sc = if (hot) 1f else act.workspace.scaleX
+        val cw = layout.width * sc / layout.cols
+        val ch = layout.height * sc / layout.rows
         val cx = ((rx - loc[0]) / cw).toInt().coerceIn(0, layout.cols - 1)
         val cy = if (hot) 0 else ((ry - loc[1]) / ch).toInt().coerceIn(0, layout.rows - 1)
         return Cell(layout, hot, cx, cy)
