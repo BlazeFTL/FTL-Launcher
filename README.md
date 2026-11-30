@@ -1,25 +1,65 @@
 <div align="center">
 
-# FTL Launcher
-
-**A fast, lightweight Android launcher modeled on SparkOS 13.9 Launcher.**
-
-No AndroidX. No bloat. Just a smooth home screen that feels native.
+<img src="docs/banner.png" alt="FTL Launcher" width="100%">
 
 <br>
 
-![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Language](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![Build](https://img.shields.io/badge/build-GitHub%20Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.1-EF5350?style=for-the-badge)
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
+![AndroidX](https://img.shields.io/badge/AndroidX-none-1D4ED8?style=for-the-badge)
+
+[![Build](https://img.shields.io/github/actions/workflow/status/BlazeFTL/FTL-Launcher/build.yml?style=flat-square&logo=githubactions&logoColor=white&label=build)](https://github.com/BlazeFTL/FTL-Launcher/actions)
+[![Last commit](https://img.shields.io/github/last-commit/BlazeFTL/FTL-Launcher?style=flat-square&logo=git&logoColor=white&color=3B82F6)](https://github.com/BlazeFTL/FTL-Launcher/commits)
+[![Stars](https://img.shields.io/github/stars/BlazeFTL/FTL-Launcher?style=flat-square&logo=github&color=F59E0B)](https://github.com/BlazeFTL/FTL-Launcher/stargazers)
+[![Repo size](https://img.shields.io/github/repo-size/BlazeFTL/FTL-Launcher?style=flat-square&color=6366F1)](https://github.com/BlazeFTL/FTL-Launcher)
+![Min SDK](https://img.shields.io/badge/minSdk-26-3B82F6?style=flat-square)
+![Target SDK](https://img.shields.io/badge/targetSdk-34-1D4ED8?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1-EF5350?style=flat-square)
+
+**A fast, lightweight Android launcher modeled on SparkOS 13.9 Launcher.**
+No AndroidX. No bloat. A smooth home screen that feels native.
+
+[Screenshots](#screenshots) &nbsp;•&nbsp; [Features](#features) &nbsp;•&nbsp; [Install](#install) &nbsp;•&nbsp; [Settings](#settings) &nbsp;•&nbsp; [Build](#build-from-source)
 
 </div>
 
 ---
 
-## Why this exists
+## Screenshots
 
-Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature set that stays out of the way. FTL Launcher recreates that experience from scratch as a standalone app.
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home.webp" alt="Home screen" width="100%"><br>
+      <sub><b>Home screen</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/app-drawer.webp" alt="App drawer" width="100%"><br>
+      <sub><b>App drawer</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home-settings.webp" alt="Home settings" width="100%"><br>
+      <sub><b>Home settings</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/icons.webp" alt="Icon settings" width="100%"><br>
+      <sub><b>Icons</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home-screen-options.webp" alt="Home screen options" width="100%"><br>
+      <sub><b>Home screen options</b></sub>
+    </td>
+    <td></td>
+  </tr>
+</table>
+
+---
+
+## About
+
+SparkOS 13.9 Launcher has a clean look, snappy motion, and a feature set that stays out of the way. FTL Launcher recreates that experience from scratch as a standalone app.
 
 | | |
 |---|---|
@@ -32,6 +72,10 @@ Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature 
 
 ## Features
 
+<table>
+<tr>
+<td valign="top" width="50%">
+
 ### Home screen
 
 - Free icon and widget placement on every page
@@ -43,19 +87,8 @@ Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature 
 - Lock layout to prevent accidental changes
 - Optional home screen rotation
 
-### Quickspace
-
-- **At A Glance** header with greeting and date
-- Random short wellness messages
-- **Now playing** line for the track currently playing
-- Extended style toggle
-
-### Drag and long press
-
-- **Remove** and **Uninstall** drop targets at the top while dragging
-- Long-press menu: **App info**, **Hide app**, **Uninstall**, **Widgets**, **Kill**
-- Home long press: **Home settings**, **Widgets**, and **Wallpaper & style**
-- Shake to reorganize the current page and fill empty gaps
+</td>
+<td valign="top" width="50%">
 
 ### App drawer
 
@@ -66,6 +99,18 @@ Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature 
 - Fast-scroll thumb
 - Hidden apps and lock-protected apps (device credential required to open)
 
+</td>
+</tr>
+<tr>
+<td valign="top" width="50%">
+
+### Quickspace
+
+- **At A Glance** header with greeting and date
+- Random short wellness messages
+- **Now playing** line for the track currently playing
+- Extended style toggle
+
 ### Icons
 
 - Icon pack support
@@ -73,12 +118,25 @@ Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature 
 - Notification dots
 - Adjustable icon size, label font size, and label line count
 
+</td>
+<td valign="top" width="50%">
+
+### Drag and long press
+
+- **Remove** and **Uninstall** drop targets at the top while dragging
+- App long-press menu: **App info**, **Hide app**, **Uninstall**, **Widgets**, **Kill**
+- Home long press: **Home settings**, **Widgets**, and **Wallpaper & style**
+- Shake to reorganize the current page and fill empty gaps
+
 ### Gestures
 
 - Double tap on empty space to turn the screen off
 - Shake actions: Flashlight, Lock screen, App drawer, or Camera
-- Adjustable shake intensity
-- Adjustable haptic feedback strength
+- Adjustable shake intensity and haptic strength
+
+</td>
+</tr>
+</table>
 
 ### Performance
 
@@ -95,14 +153,13 @@ Spark Launcher from SparkOS 13.9 has a clean look, snappy motion, and a feature 
 2. Install it and allow installs from unknown sources if prompted.
 3. Press Home and choose **FTL Launcher** as the default Home app.
 
-### Optional permissions
+> [!NOTE]
+> Both permissions below are optional. The launcher works without them.
 
 | Permission | Enables |
 |---|---|
 | Notification access | Notification dots and the Now playing line |
 | Accessibility service **FTL Launcher** | Double tap to sleep and shake to lock |
-
-Both are optional. The launcher works without them.
 
 ---
 
@@ -140,6 +197,9 @@ Push to `main` or `master`, or run the **Build APK** workflow manually. The sign
 
 ## Project layout
 
+<details>
+<summary>Show source tree</summary>
+
 ```
 app/src/main/java/com/spark/clone/
 ├── LauncherActivity.kt    Home screen, menus, folders, widgets
@@ -149,6 +209,7 @@ app/src/main/java/com/spark/clone/
 ├── Workspace.kt           Page container and paging
 ├── Views.kt               Cells, bubbles, folders, page dots
 ├── Quickspace.kt          Greeting, date, messages
+├── Fonts.kt               System font weights
 ├── IconCache.kt           Icon packs and themed icons
 ├── Model.kt               Items and persistence
 ├── Motion.kt              Spring animations
@@ -157,6 +218,8 @@ app/src/main/java/com/spark/clone/
 ├── Ui.kt                  Custom switches, sliders, glyphs
 └── Util.kt                Helpers
 ```
+
+</details>
 
 ---
 
@@ -178,6 +241,6 @@ FTL Launcher is an independent project. It is not affiliated with or endorsed by
 
 <div align="center">
 
-Built by [BlazeFTL](https://github.com/BlazeFTL)
+Built by [**BlazeFTL**](https://github.com/BlazeFTL)
 
 </div>
