@@ -266,7 +266,7 @@ class LauncherActivity : Activity() {
         val hotH = dpi(72f)
         val qsbH = if (Prefs.bool("qsb")) dpi(64f) else 0
         val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(8f)
-        val wsH = maxOf(minOf(dpi(102f) * ROWS, avail), dpi(300f))
+        val wsH = maxOf(avail, dpi(300f))
         fun put(v: View, w: Int, hh: Int, g: Int, l: Int, t: Int, r: Int, b: Int) {
             val p = FrameLayout.LayoutParams(w, hh, g)
             p.setMargins(l, t, r, b)

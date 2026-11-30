@@ -173,8 +173,7 @@ object Model {
         val widgets = ws.filter { it.type == Item.WIDGET }
         val movable = ws.filter { it.type != Item.WIDGET }.sortedWith(compareBy<Item>({ it.y }, { it.x }))
         val cells = ArrayList<IntArray>()
-        for (y in BASE until ROWS) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
-        for (y in 0 until BASE) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
+        for (y in 0 until ROWS) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
         val free = cells.filter { c -> widgets.none { w -> c[0] >= w.x && c[0] < w.x + w.sx && c[1] >= w.y && c[1] < w.y + w.sy } }
         var changed = false
         for ((i, m) in movable.withIndex()) {
