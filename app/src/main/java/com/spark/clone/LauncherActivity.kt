@@ -1014,7 +1014,7 @@ class LauncherActivity : Activity() {
             val item = v.tag as? Item ?: continue
             old[item] = intArrayOf(v.left, v.top)
         }
-        if (!Model.reorganize()) return
+        if (!Model.reorganize(pageIdx)) return
         Model.normalize()
         Model.save()
         root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

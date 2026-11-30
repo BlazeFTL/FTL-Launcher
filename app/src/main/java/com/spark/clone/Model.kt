@@ -168,33 +168,22 @@ object Model {
         for (i in items) if (i.container == WORKSPACE) i.screen = map[i.screen] ?: 0
     }
 
-    fun reorganize(): Boolean {
-        val ws = items.filter { it.container == WORKSPACE }
+    fun reorganize(screen: Int): Boolean {
+        val ws = items.filter { it.container == WORKSPACE && it.screen == screen }
         val widgets = ws.filter { it.type == Item.WIDGET }
-        val movable = ws.filter { it.type != Item.WIDGET }.sortedWith(compareBy<Item>({ it.screen }, { it.y }, { it.x }))
+        val movable = ws.filter { it.type != Item.WIDGET }.sortedWith(compareBy<Item>({ it.y }, { it.x }))
+        val cells = ArrayList<IntArray>()
+        for (y in BASE until ROWS) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
+        for (y in 0 until BASE) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
+        val free = cells.filter { c -> widgets.none { w -> c[0] >= w.x && c[0] < w.x + w.sx && c[1] >= w.y && c[1] < w.y + w.sy } }
         var changed = false
-        var screen = 0
-        var idx = 0
-        for (m in movable) {
-            while (true) {
-                if (idx >= COLS * HOME_ROWS) {
-                    screen++
-                    idx = 0
-                }
-                val x = idx % COLS
-                val y = BASE + idx / COLS
-                if (widgets.none { w -> w.screen == screen && x >= w.x && x < w.x + w.sx && y >= w.y && y < w.y + w.sy }) break
-                idx++
-            }
-            val x = idx % COLS
-            val y = BASE + idx / COLS
-            if (m.screen != screen || m.x != x || m.y != y) {
+        for ((i, m) in movable.withIndex()) {
+            val c = free.getOrNull(i) ?: break
+            if (m.x != c[0] || m.y != c[1]) {
                 changed = true
-                m.screen = screen
-                m.x = x
-                m.y = y
+                m.x = c[0]
+                m.y = c[1]
             }
-            idx++
         }
         return changed
     }
