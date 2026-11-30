@@ -206,6 +206,9 @@ class LauncherActivity : Activity() {
         root.addView(drawer)
         root.addView(dragLayer)
         setContentView(root)
+        root.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
+            if (b - t != ob - ot) applyLayout()
+        }
         root.setOnApplyWindowInsetsListener { _, ins ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val sb = ins.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
