@@ -14,7 +14,7 @@
 [![Repo size](https://img.shields.io/github/repo-size/BlazeFTL/FTL-Launcher?style=flat-square&color=6366F1)](https://github.com/BlazeFTL/FTL-Launcher)
 ![Min SDK](https://img.shields.io/badge/minSdk-26-3B82F6?style=flat-square)
 ![Target SDK](https://img.shields.io/badge/targetSdk-34-1D4ED8?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.1-EF5350?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1.0-EF5350?style=flat-square)
 
 **A fast, lightweight Android launcher modeled on SparkOS 13.9 Launcher.**
 No AndroidX. No bloat. A smooth home screen that feels native.
@@ -94,7 +94,7 @@ SparkOS 13.9 Launcher has a clean look, snappy motion, and a feature set that st
 
 - Smooth swipe up and down with spring physics
 - Search bar at the top
-- Custom grid: 4 to 12 columns, auto or fixed rows
+- Custom grid: 3 to 8 columns, auto or 4 to 12 rows
 - Adjustable row height and background opacity
 - Fast-scroll thumb
 - Hidden apps and lock-protected apps (device credential required to open)
@@ -149,7 +149,7 @@ SparkOS 13.9 Launcher has a clean look, snappy motion, and a feature set that st
 
 ## Install
 
-1. Download the latest APK from the [Releases](../../releases) page or from the Actions artifact `FTLLauncher-apk`.
+1. Download the latest APK from the [Releases](../../releases) page or from a run of the **Build APK** workflow (the artifact is the APK itself).
 2. Install it and allow installs from unknown sources if prompted.
 3. Press Home and choose **FTL Launcher** as the default Home app.
 
@@ -184,14 +184,23 @@ Long-press empty space on the home screen and tap **Home settings**.
 ```bash
 git clone https://github.com/BlazeFTL/FTL-Launcher.git
 cd FTL-Launcher
-gradle assembleRelease
+gradle assembleRelease                 # standard build
+gradle assembleRelease -Poptimize=true # R8 + resource shrinking
 ```
 
-The APK is written to `app/build/outputs/apk/release/`.
+The APK is written to `app/build/outputs/apk/release/`. Every build is signed with the bundled `app/spark.jks`, so updates install over each other without any secret setup.
 
 ### Build with GitHub Actions
 
-Push to `main` or `master`, or run the **Build APK** workflow manually. The signed APK is uploaded as the `FTLLauncher-apk` artifact.
+Pushes to `main` or `master` build an APK automatically. To choose options, open **Actions**, select **Build APK**, and press **Run workflow**:
+
+| Option | Effect |
+|---|---|
+| **Create a GitHub release** | Tags `v<version>`, publishes the APK and an auto-generated changelog |
+| **Bump version** | Increments `version.properties` and commits it (`1.0.9` becomes `1.1.0`) |
+| **Shrink APK** | Enables R8, resource shrinking and image optimization |
+
+The APK is uploaded as a plain file, not a zip, and is named `FTLLauncher-v<version>.apk`. The current version lives in `version.properties`.
 
 ---
 

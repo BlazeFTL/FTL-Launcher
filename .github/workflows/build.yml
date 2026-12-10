@@ -3,23 +3,196 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   workflow_dispatch:
+    inputs:
+      release:
+        description: Create a GitHub release
+        type: boolean
+        default: false
+      bump:
+        description: Bump version (1.0.9 -> 1.1.0) and commit it
+        type: boolean
+        default: false
+      optimize:
+        description: Shrink APK (R8, resource shrinking, image optimization)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE: ${{ inputs.release == true }}
+      BUMP: ${{ inputs.bump == true }}
+      OPTIMIZE: ${{ inputs.optimize == true }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Bump version
+        if: env.BUMP == 'true'
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+            echo "::error::Run this workflow on a branch to bump the version."
+            exit 1
+          fi
+          NAME=$(grep -E '^VERSION_NAME=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          CODE=$(grep -E '^VERSION_CODE=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          IFS=. read -r MA MI PA <<< "$NAME"
+          MA=${MA:-1}; MI=${MI:-0}; PA=${PA:-0}
+          PA=$((PA + 1))
+          if [ "$PA" -gt 9 ]; then PA=0; MI=$((MI + 1)); fi
+          if [ "$MI" -gt 9 ]; then MI=0; MA=$((MA + 1)); fi
+          NEW="$MA.$MI.$PA"
+          printf 'VERSION_NAME=%s\nVERSION_CODE=%s\n' "$NEW" "$((CODE + 1))" > version.properties
+          sed -i -E "s#badge/version-[0-9][0-9.]*-#badge/version-${NEW}-#" README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.properties README.md
+          git commit -m "chore: bump version to $NEW [skip ci]"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          echo "Version: $NAME -> $NEW"
+
+      - name: Read version
+        id: ver
+        run: |
+          NAME=$(grep -E '^VERSION_NAME=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          CODE=$(grep -E '^VERSION_CODE=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Optimize images
+        if: env.OPTIMIZE == 'true'
+        run: |
+          mapfile -t PNG < <(find app/src/main/res -type f -iname '*.png')
+          mapfile -t JPG < <(find app/src/main/res -type f \( -iname '*.jpg' -o -iname '*.jpeg' \))
+          if [ $(( ${#PNG[@]} + ${#JPG[@]} )) -eq 0 ]; then
+            echo "No raster images in app/src/main/res. Nothing to optimize."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq optipng jpegoptim
+          if [ ${#PNG[@]} -gt 0 ]; then optipng -quiet -o7 -strip all "${PNG[@]}"; fi
+          if [ ${#JPG[@]} -gt 0 ]; then jpegoptim --strip-all --quiet "${JPG[@]}"; fi
+
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+        run: gradle assembleRelease -Poptimize=${{ env.OPTIMIZE }} --no-daemon
+
+      - name: Verify and name APK
+        id: apk
+        run: |
+          SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          APK="FTLLauncher-v${{ steps.ver.outputs.name }}.apk"
+          mkdir -p dist
+          cp "$SRC" "dist/$APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/apksigner"
+          CERT=$("$APKSIGNER" verify --print-certs "dist/$APK" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          SIZE=$(du -h "dist/$APK" | cut -f1)
+          SHA=$(sha256sum "dist/$APK" | cut -d' ' -f1)
+          echo "file=dist/$APK" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "### FTL Launcher v${{ steps.ver.outputs.name }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Version code | ${{ steps.ver.outputs.code }} |"
+            echo "| APK size | $SIZE |"
+            echo "| Signing certificate SHA-256 | \`$CERT\` |"
+            echo "| Release | $RELEASE |"
+            echo "| Version bump | $BUMP |"
+            echo "| Optimized | $OPTIMIZE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate changelog
+        if: env.RELEASE == 'true'
+        run: |
+          TAG="v${{ steps.ver.outputs.name }}"
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then BASE="$TAG^"; else BASE="HEAD"; fi
+          PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$BASE" 2>/dev/null || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; LIMIT=""; else RANGE="HEAD"; LIMIT="-n 50"; fi
+          : > feat.md; : > fix.md; : > other.md
+          while IFS=$'\t' read -r HASH SUBJECT; do
+            [ -z "$SUBJECT" ] && continue
+            case "$SUBJECT" in "chore: bump version"*) continue ;; esac
+            LOWER=$(printf '%s' "$SUBJECT" | tr '[:upper:]' '[:lower:]')
+            case "$LOWER" in
+              feat*|add*|new*|improve*) F=feat ;;
+              fix*|bug*|resolve*) F=fix ;;
+              *) F=other ;;
+            esac
+            echo "- $SUBJECT (\`$HASH\`)" >> "$F.md"
+          done < <(git log --no-merges --pretty='%h%x09%s' $LIMIT $RANGE)
+          {
+            echo "## FTL Launcher $TAG"
+            echo ""
+            for SEC in "feat:Features" "fix:Fixes" "other:Other changes"; do
+              if [ -s "${SEC%%:*}.md" ]; then
+                echo "### ${SEC#*:}"
+                cat "${SEC%%:*}.md"
+                echo ""
+              fi
+            done
+            if [ ! -s feat.md ] && [ ! -s fix.md ] && [ ! -s other.md ]; then
+              echo "No changes since the previous release."
+              echo ""
+            fi
+            if [ -n "$PREV" ]; then
+              echo "**Full changelog:** https://github.com/${{ github.repository }}/compare/$PREV...$TAG"
+              echo ""
+            fi
+            echo "SHA-256: \`${{ steps.apk.outputs.sha }}\`"
+          } > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
         with:
-          name: FTLLauncher-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ steps.apk.outputs.file }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        if: env.OPTIMIZE == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mapping-v${{ steps.ver.outputs.name }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+
+      - name: Publish release
+        if: env.RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.ver.outputs.name }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release delete "$TAG" --cleanup-tag --yes
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
+            git push origin ":refs/tags/$TAG"
+          fi
+          gh release create "$TAG" "${{ steps.apk.outputs.file }}" \
+            --title "FTL Launcher $TAG" \
+            --notes-file release-notes.md \
+            --target "$(git rev-parse HEAD)"

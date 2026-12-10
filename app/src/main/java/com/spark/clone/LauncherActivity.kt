@@ -9,6 +9,7 @@ import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
@@ -112,7 +113,16 @@ class LauncherActivity : Activity() {
         }
     private var pendingAuth: ComponentName? = null
     private var pendingWidget = -1
-    private var torch = false
+    private val torchState = HashMap<String, Boolean>()
+    private val torchCb = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            torchState[cameraId] = enabled
+        }
+
+        override fun onTorchModeUnavailable(cameraId: String) {
+            torchState.remove(cameraId)
+        }
+    }
     private var lastShake = 0L
     private var askedLock = false
     private val ui = Handler(Looper.getMainLooper())
@@ -134,8 +144,8 @@ class LauncherActivity : Activity() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
         override fun onPackageAdded(packageName: String, user: UserHandle) = pkgChanged(packageName, true)
         override fun onPackageChanged(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false)
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false)
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false, false)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false, false)
     }
 
     private val shake = object : SensorEventListener {
@@ -174,6 +184,10 @@ class LauncherActivity : Activity() {
         NotifService.onChange = {
             quickspace.refresh()
             refreshDots()
+        }
+        try {
+            getSystemService(CameraManager::class.java).registerTorchCallback(torchCb, ui)
+        } catch (e: Exception) {
         }
         seenRev = Prefs.rev
     }
@@ -399,17 +413,40 @@ class LauncherActivity : Activity() {
     private fun widgetView(item: Item): View {
         val info = awm.getAppWidgetInfo(item.widgetId)
         if (info == null) {
-            val v = View(this)
+            val v = TextView(this)
             v.tag = item
+            v.text = "Widget unavailable"
+            v.textSize = 12f
+            v.gravity = Gravity.CENTER
+            v.setTextColor(Color.WHITE)
+            v.background = rrect(0x33000000, dp(16f))
+            v.setOnLongClickListener {
+                onItemLong(v, item)
+                true
+            }
             return v
         }
         val hv = host.createView(this, item.widgetId, info)
         hv.tag = item
+        hv.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
+            if (r - l != orr - ol || b - t != ob - ot) reportWidgetSize(hv)
+        }
         hv.setOnLongClickListener {
             onItemLong(hv, item)
             true
         }
         return hv
+    }
+
+    private fun reportWidgetSize(hv: AppWidgetHostView) {
+        val d = resources.displayMetrics.density
+        val w = (hv.width / d).toInt()
+        val h = (hv.height / d).toInt()
+        if (w <= 0 || h <= 0) return
+        try {
+            hv.updateAppWidgetSize(Bundle(), w, h, w, h)
+        } catch (e: Exception) {
+        }
     }
 
     fun hasDot(cn: ComponentName): Boolean = NotifService.connected() && NotifService.packages.contains(cn.packageName)
@@ -443,7 +480,7 @@ class LauncherActivity : Activity() {
     fun onDrawerLong(v: View, app: AppInfo) {
         haptic()
         showPopup(v, appRows(app.cn, true))
-        drag.begin(v, null, app, lastRawX, lastRawY)
+        if (!Prefs.bool("lock_layout")) drag.begin(v, null, app, lastRawX, lastRawY)
     }
 
     fun onDragStart() {
@@ -828,7 +865,7 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun pkgChanged(pkg: String?, added: Boolean) {
+    private fun pkgChanged(pkg: String?, added: Boolean, prune: Boolean = true) {
         IconCache.clear()
         val before = Model.apps.map { it.cn }.toSet()
         Model.loadApps(this)
@@ -837,8 +874,10 @@ class LauncherActivity : Activity() {
                 if (a.cn.packageName == pkg && a.cn !in before && Model.items.none { it.cn == a.cn }) Model.addApp(a.cn)
             }
         }
-        val valid = Model.apps.map { it.cn }.toSet()
-        Model.items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+        if (prune) {
+            val valid = Model.apps.map { it.cn }.toSet()
+            Model.items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+        }
         Model.normalize()
         Model.save()
         rebindAll()
@@ -989,22 +1028,23 @@ class LauncherActivity : Activity() {
 
     fun onDoubleTap() {
         if (!Prefs.bool("double_tap_sleep")) return
-        if (!LockService.lock()) {
-            if (!askedLock) {
-                askedLock = true
-                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("Double tap to sleep")
-                    .setMessage("Enable the \"FTL Launcher\" accessibility service so the launcher can turn the screen off.")
-                    .setPositiveButton("Open settings") { _, _ ->
-                        try {
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        } catch (e: Exception) {
-                        }
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+        lockScreen()
+    }
+
+    private fun lockScreen() {
+        if (LockService.lock() || askedLock) return
+        askedLock = true
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("Turn screen off")
+            .setMessage("Enable the \"FTL Launcher\" accessibility service so the launcher can turn the screen off.")
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (e: Exception) {
+                }
             }
-        }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     fun reorganizeHome() {
@@ -1047,7 +1087,7 @@ class LauncherActivity : Activity() {
         if (Prefs.bool("shake_reorganize")) reorganizeHome()
         when (a) {
             1 -> toggleTorch()
-            2 -> LockService.lock()
+            2 -> lockScreen()
             3 -> animateDrawer(1f)
             4 -> try {
                 startActivity(Intent("android.media.action.STILL_IMAGE_CAMERA").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1060,8 +1100,7 @@ class LauncherActivity : Activity() {
         try {
             val cm = getSystemService(CameraManager::class.java)
             val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return
-            torch = !torch
-            cm.setTorchMode(id, torch)
+            cm.setTorchMode(id, torchState[id] != true)
         } catch (e: Exception) {
         }
     }
@@ -1115,6 +1154,10 @@ class LauncherActivity : Activity() {
         super.onDestroy()
         try {
             getSystemService(LauncherApps::class.java).unregisterCallback(pkgCb)
+        } catch (e: Exception) {
+        }
+        try {
+            getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCb)
         } catch (e: Exception) {
         }
         NotifService.onChange = null

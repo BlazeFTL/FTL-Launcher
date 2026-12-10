@@ -1,7 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val versionProps = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+val optimize = providers.gradleProperty("optimize").orNull.equals("true", ignoreCase = true)
 
 android {
     namespace = "com.spark.clone"
@@ -11,8 +18,8 @@ android {
         applicationId = "com.blazeftl.launcher3"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = versionProps.getProperty("VERSION_CODE").trim().toInt()
+        versionName = versionProps.getProperty("VERSION_NAME").trim()
     }
 
     signingConfigs {
@@ -26,8 +33,29 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = optimize
+            isShrinkResources = optimize
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = !optimize
+        includeInBundle = !optimize
+    }
+
+    packaging {
+        resources {
+            if (optimize) {
+                excludes += setOf(
+                    "DebugProbesKt.bin",
+                    "kotlin-tooling-metadata.json",
+                    "kotlin/**",
+                    "META-INF/*.kotlin_module",
+                    "META-INF/*.version"
+                )
+            }
         }
     }
 

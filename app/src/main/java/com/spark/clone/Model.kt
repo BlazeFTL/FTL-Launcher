@@ -77,7 +77,9 @@ object Model {
         apps.sortWith { a, b -> a.label.compareTo(b.label, true) }
     }
 
-    fun label(cn: ComponentName): String = apps.firstOrNull { it.cn == cn }?.label ?: cn.shortClassName
+    fun label(cn: ComponentName): String = apps.firstOrNull { it.cn == cn }?.label
+        ?: items.firstOrNull { it.cn == cn && it.title.isNotEmpty() }?.title
+        ?: cn.shortClassName
 
     fun visibleApps(): List<AppInfo> {
         val h = Prefs.strSet("hidden")
@@ -93,6 +95,7 @@ object Model {
                 for (i in 0 until a.length()) items.add(Item.fromJson(a.getJSONObject(i)))
             } catch (e: Exception) {
                 items.clear()
+                defaultLayout(ctx)
             }
         } else {
             defaultLayout(ctx)

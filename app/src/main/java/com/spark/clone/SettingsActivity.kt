@@ -40,6 +40,8 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        if (Model.apps.isEmpty()) Model.loadApps(this)
+        IconCache.refresh(this)
         page = intent.getStringExtra("page") ?: "root"
         window.edgeToEdge(true)
         window.navigationBarColor = 0xFFFCFAFA.toInt()
@@ -364,7 +366,7 @@ class SettingsActivity : Activity() {
 
     private fun homePage() {
         section("General", true)
-        switchRow("Lock layout", "Icons and widgets can be added, removed and moved on the homescreen", "lock_layout")
+        switchRow("Lock layout", "Prevent icons and widgets from being added, removed or moved", "lock_layout")
         switchRow("Add app icons to home screen", "For new apps", "add_new_icons")
         switchRow("Double tap to sleep", "Double tap on empty space for screen off", "double_tap_sleep") { on ->
             if (on && !lockServiceOn()) {

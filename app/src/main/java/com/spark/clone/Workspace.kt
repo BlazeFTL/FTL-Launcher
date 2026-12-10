@@ -151,7 +151,7 @@ class Workspace(private val act: LauncherActivity) : ViewGroup(act) {
                 startScroll = scrollX
                 longFired = false
                 if (vt == null) newTracker(ev)
-                postDelayed(longRun, ViewConfiguration.getLongPressTimeout().toLong())
+                if (!dragging) postDelayed(longRun, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             MotionEvent.ACTION_MOVE -> {

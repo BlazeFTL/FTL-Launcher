@@ -33,15 +33,15 @@ object Prefs {
         "themed_icons" to false,
         "themed_drawer" to false,
         "force_mono" to true,
-        "icon_size" to 100,
-        "font_size" to 100,
+        "icon_size" to 90,
+        "font_size" to 95,
         "label_lines" to 1,
         "shake_action" to 0,
         "shake_intensity" to 4,
         "shake_reorganize" to false,
         "drawer_search" to true,
         "drawer_labels" to true,
-        "row_height" to 100,
+        "row_height" to 75,
         "drawer_cols" to 6,
         "drawer_rows" to 0,
         "drawer_opacity" to 80,
@@ -53,14 +53,6 @@ object Prefs {
     fun init(c: Context) {
         if (::sp.isInitialized) return
         sp = c.applicationContext.getSharedPreferences("spark", Context.MODE_PRIVATE)
-        if (!sp.getBoolean("seeded", false)) {
-            sp.edit()
-                .putBoolean("seeded", true)
-                .putInt("icon_size", 90)
-                .putInt("font_size", 95)
-                .putInt("row_height", 75)
-                .apply()
-        }
     }
 
     fun def(k: String): Any? = defaults[k]
