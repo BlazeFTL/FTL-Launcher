@@ -58,6 +58,7 @@ import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.lang.reflect.Method
@@ -235,6 +236,7 @@ class LauncherActivity : Activity() {
                 imeBottom = maxOf(0, ins.systemWindowInsetBottom - insetBottom)
             }
             applyLayout()
+            liftFolder()
             ins
         }
         applyLayout()
@@ -284,6 +286,7 @@ class LauncherActivity : Activity() {
         val qsbH = if (Prefs.bool("qsb")) dpi(64f) else 0
         val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(8f)
         val wsH = maxOf(avail, dpi(300f))
+        val drop = if (qsbH == 0) dpi(7f) else 0
         fun put(v: View, w: Int, hh: Int, g: Int, l: Int, t: Int, r: Int, b: Int) {
             val p = FrameLayout.LayoutParams(w, hh, g)
             p.setMargins(l, t, r, b)
@@ -294,16 +297,16 @@ class LauncherActivity : Activity() {
         val top = Gravity.TOP or Gravity.START
         val bot = Gravity.BOTTOM or Gravity.START
         put(scrim, m, insetTop + dpi(48f), top, 0, 0, 0, 0)
-        put(quickspace, m, wc, top, 0, insetTop + dpi(68.5f), 0, 0)
-        put(cards, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
-        put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH)
+        put(quickspace, m, wc, top, 0, insetTop + dpi(69.5f), 0, 0)
+        put(cards, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH - drop)
+        put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH - drop)
         put(dots, m, dpi(16f), bot, 0, 0, 0, insetBottom + hotH + qsbH - dpi(6f))
         put(qsb, m, dpi(52f), bot, dpi(16f), 0, dpi(16f), insetBottom + hotH + dpi(6f))
         put(hotseat, m, hotH, bot, 0, 0, 0, insetBottom)
         put(dropBar, wc, dpi(56f), Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, insetTop + dpi(34f), 0, 0)
         put(drawer, m, m, top, 0, 0, 0, 0)
         put(dragLayer, m, m, top, 0, 0, 0, 0)
-        drawer.setInsets(insetTop, maxOf(insetBottom, imeBottom))
+        drawer.setInsets(insetTop, insetBottom, imeBottom)
         hotseat.background = if (Prefs.bool("hotseat_bg")) rrect(Color.argb(Prefs.int("hotseat_bg_opacity") * 255 / 100, 255, 255, 255), dp(28f)) else null
     }
 
@@ -467,7 +470,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun onItemClick(v: View, item: Item) {
-        if (item.type == Item.FOLDER) openFolder(item) else if (item.type == Item.APP) launch(item.cn!!, v)
+        if (item.type == Item.FOLDER) openFolder(item, v) else if (item.type == Item.APP) launch(item.cn!!, v)
     }
 
     private fun onItemLong(v: View, item: Item) {
@@ -726,33 +729,29 @@ class LauncherActivity : Activity() {
         startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", "root"))
     }
 
-    fun openFolder(folder: Item) {
+    fun openFolder(folder: Item, anchor: View) {
         val kids = Model.folderKids(folder.id)
+        val icon = IconCache.size(this)
+        val labelH = sp(12f * Prefs.int("font_size") / 100f) * 1.2f * Prefs.int("label_lines")
+        val cellW = maxOf(dpi(60.6f), icon + dpi(12f))
+        val cellH = maxOf(dpi(70f), icon + dpi(17f) + labelH.toInt())
+        val side = dpi(11f)
+        var cols = 1
+        while (cols < 5 && cols * cols < kids.size) cols++
+        cols = cols.coerceAtMost(maxOf(1, (root.width - side * 2 - dpi(16f)) / cellW))
+        val lines = (kids.size + cols - 1) / cols
+
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
+        card.tag = "folder"
         card.background = rrect(C.CARD, dp(28f))
         card.elevation = dp(10f)
-        card.setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(18f))
-        val title = EditText(this)
-        title.setText(folder.title)
-        title.hint = "Folder name"
-        title.setHintTextColor(0x66000000)
-        title.gravity = Gravity.CENTER
-        title.textSize = 18f
-        title.setTextColor(C.TEXT)
-        title.background = null
-        title.setSingleLine()
-        title.imeOptions = EditorInfo.IME_ACTION_DONE
-        title.setOnEditorActionListener { _, _, _ ->
-            title.clearFocus()
-            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(title.windowToken, 0)
-            true
-        }
-        card.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(48f)))
+        card.setPadding(dpi(8f), dpi(22f), dpi(8f), 0)
+
         val g = GridLayout(this)
-        g.columnCount = 3
+        g.columnCount = cols
         for (k in kids) {
-            val v = createView(k, BubbleView.DARK)
+            val v = createView(k, BubbleView.FOLDER)
             v.setOnClickListener {
                 launch(k.cn!!, v)
                 dragLayer.dismissOverlay()
@@ -766,21 +765,84 @@ class LauncherActivity : Activity() {
                 true
             }
             val lp = GridLayout.LayoutParams()
-            lp.width = dpi(84f)
-            lp.height = dpi(92f)
+            lp.width = cellW
+            lp.height = cellH
             g.addView(v, lp)
         }
-        card.addView(g)
-        card.layoutParams = FrameLayout.LayoutParams(dpi(296f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        dragLayer.show(card) {
+        if (lines > 4) {
+            val sc = ScrollView(this)
+            sc.isVerticalScrollBarEnabled = false
+            sc.overScrollMode = View.OVER_SCROLL_NEVER
+            sc.addView(g)
+            card.addView(sc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH * 9 / 2))
+        } else {
+            card.addView(g)
+        }
+
+        val title = EditText(this)
+        title.setText(folder.title)
+        title.hint = "Edit Name"
+        title.setHintTextColor(0x99362F2E.toInt())
+        title.gravity = Gravity.CENTER
+        title.textSize = 16f
+        title.typeface = Fonts.regular(this)
+        title.setTextColor(C.TEXT)
+        title.background = null
+        title.setSingleLine()
+        title.setPadding(0, 0, 0, 0)
+        title.imeOptions = EditorInfo.IME_ACTION_DONE
+        title.setOnEditorActionListener { _, _, _ ->
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+            root.requestFocus()
+            true
+        }
+        card.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(60f)))
+
+        val w = cols * cellW + dpi(16f)
+        card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        val h = card.measuredHeight
+        val at = IntArray(2)
+        anchor.getLocationOnScreen(at)
+        val origin = IntArray(2)
+        dragLayer.getLocationOnScreen(origin)
+        val cx = at[0] - origin[0] + anchor.width / 2
+        val cy = at[1] - origin[1] + if (anchor is BubbleView) (anchor.iconCenterY() + dp(12f)).toInt() else anchor.height / 2
+        val top = insetTop + dpi(8f)
+        val bottom = workspace.bottom - dpi(62f)
+        val x = (cx - w / 2).coerceIn(side, maxOf(side, root.width - w - side))
+        val y = (cy - h / 2).coerceIn(top, maxOf(top, bottom - h))
+        val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
+        lp.leftMargin = x
+        lp.topMargin = y
+        card.layoutParams = lp
+        card.pivotX = (cx - x).toFloat()
+        card.pivotY = (cy - y).toFloat()
+        card.scaleX = 0.2f
+        card.scaleY = 0.2f
+        card.alpha = 0f
+
+        dragLayer.show(card, {
             val n = title.text.toString().trim()
             if (n != folder.title) {
                 folder.title = n
                 Model.save()
             }
-            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(title.windowToken, 0)
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+            root.requestFocus()
             rebindAll()
+        }) {
+            card.animate().scaleX(0.2f).scaleY(0.2f).alpha(0f).setDuration(170)
+                .withEndAction { dragLayer.removeView(card) }.start()
         }
+        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun liftFolder() {
+        val card = dragLayer.overlay ?: return
+        if (card.tag != "folder") return
+        val lp = card.layoutParams as FrameLayout.LayoutParams
+        val over = lp.topMargin + lp.height - (root.height - imeBottom - dpi(8f))
+        card.animate().translationY(if (imeBottom > 0 && over > 0) -over.toFloat() else 0f).setDuration(150).start()
     }
 
     private fun pickWidget(pkg: String? = null) {
@@ -830,7 +892,7 @@ class LauncherActivity : Activity() {
 
     private fun finishWidget(id: Int) {
         val info = awm.getAppWidgetInfo(id) ?: return
-        val cw = maxOf(1, root.width / COLS)
+        val cw = maxOf(1, (root.width - 2 * dpi(8.5f)) / COLS)
         val ch = maxOf(1, workspace.height / ROWS)
         val sx = ceil(info.minWidth.toFloat() / cw).toInt().coerceIn(1, COLS)
         val sy = ceil(info.minHeight.toFloat() / ch).toInt().coerceIn(1, ROWS)
@@ -876,7 +938,7 @@ class LauncherActivity : Activity() {
         }
         if (prune) {
             val valid = Model.apps.map { it.cn }.toSet()
-            Model.items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+            Model.removeApps { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
         }
         Model.normalize()
         Model.save()
@@ -1268,19 +1330,23 @@ class LauncherActivity : Activity() {
     inner class DragLayer : FrameLayout(this@LauncherActivity) {
         var overlay: View? = null
         private var onDismiss: (() -> Unit)? = null
+        private var onExit: (() -> Unit)? = null
         private var swallow = false
 
-        fun show(v: View, dismiss: (() -> Unit)? = null) {
+        fun show(v: View, dismiss: (() -> Unit)? = null, exit: (() -> Unit)? = null) {
             dismissOverlay()
             overlay = v
             onDismiss = dismiss
+            onExit = exit
             addView(v)
         }
 
         fun dismissOverlay() {
             val o = overlay ?: return
             overlay = null
-            removeView(o)
+            val x = onExit
+            onExit = null
+            if (x != null) x() else removeView(o)
             val d = onDismiss
             onDismiss = null
             d?.invoke()

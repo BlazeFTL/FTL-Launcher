@@ -21,6 +21,7 @@ import android.widget.TextView
 
 class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     private val bg = View(act)
+    private val shade = View(act)
     private val content = LinearLayout(act)
     private val pill = LinearLayout(act)
     private val edit = EditText(act)
@@ -127,6 +128,8 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
                 false
             }
         }
+        shade.setBackgroundColor(0x66FFFFFF)
+        addView(shade, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
         applyPrefs()
     }
 
@@ -143,9 +146,21 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         thumb.post { thumb.update() }
     }
 
-    fun setInsets(top: Int, bottom: Int) {
-        content.setPadding(0, top + dpi(20f), 0, bottom)
-        grid.setPadding(dpi(8f), 0, dpi(8f), dpi(8f))
+    fun setInsets(top: Int, nav: Int, ime: Int) {
+        val keyboard = ime > nav
+        val bar = if (keyboard) 0 else nav
+        content.setPadding(0, top + dpi(20f), 0, if (keyboard) ime else 0)
+        grid.setPadding(dpi(8f), 0, dpi(8f), bar + dpi(8f))
+        val sl = shade.layoutParams as LayoutParams
+        if (sl.height != bar) {
+            sl.height = bar
+            shade.layoutParams = sl
+        }
+        val tl = thumb.layoutParams as LayoutParams
+        if (tl.bottomMargin != bar) {
+            tl.bottomMargin = bar
+            thumb.layoutParams = tl
+        }
         rowCache = -1
     }
 
@@ -183,6 +198,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         bg.alpha = (q / 0.5f).coerceIn(0f, 1f)
         content.alpha = ((q - 0.35f) / 0.45f).coerceIn(0f, 1f)
         content.translationY = (1f - q) * act.drawerTravel
+        shade.alpha = content.alpha
     }
 
     fun onClosed() {

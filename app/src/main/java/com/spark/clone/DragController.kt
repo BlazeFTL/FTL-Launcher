@@ -92,6 +92,7 @@ class DropBar(private val act: LauncherActivity) : LinearLayout(act) {
 
 class DragController(private val act: LauncherActivity) {
     class Cell(val layout: CellLayout, val hot: Boolean, val x: Int, val y: Int)
+    private class Preview(val layout: CellLayout, val x: Int, val y: Int, val moves: Map<Item, IntArray>)
 
     var active = false
     var item: Item? = null
@@ -106,11 +107,19 @@ class DragController(private val act: LauncherActivity) {
     private var startX = 0f
     private var startY = 0f
     private var hover: CellLayout? = null
+    private var preview: Preview? = null
+    private var pending: Cell? = null
+    private var ax = 0f
+    private var ay = 0f
+    private var px = 0f
+    private var py = 0f
+    private val reorderRun = Runnable { showReorder() }
     private var edgeDir = 0
     private val slop = ViewConfiguration.get(act).scaledTouchSlop
     private val edgeRun = object : Runnable {
         override fun run() {
             if (!active || edgeDir == 0) return
+            clearTarget()
             act.workspace.dragEdge(edgeDir)
             act.root.postDelayed(this, 800)
         }
@@ -129,6 +138,13 @@ class DragController(private val act: LauncherActivity) {
         v.getLocationOnScreen(loc)
         offX = rx - loc[0]
         offY = ry - loc[1]
+        if (item != null && (item.sx > 1 || item.sy > 1)) {
+            ax = v.width / (2f * item.sx)
+            ay = v.height / (2f * item.sy)
+        } else {
+            ax = v.width / 2f
+            ay = if (v is BubbleView) v.iconCenterY() else v.height / 2f
+        }
         val dl = IntArray(2)
         act.dragLayer.getLocationOnScreen(dl)
         dlx = dl[0].toFloat()
@@ -156,11 +172,10 @@ class DragController(private val act: LauncherActivity) {
         dv?.translationX = rx - offX - dlx
         dv?.translationY = ry - offY - dly
         act.dropBar.hover(rx, ry)
-        val cell = cellAt(rx, ry)
-        if (hover != null && hover !== cell.layout) hover?.clearHover()
-        hover = cell.layout
-        val it = item
-        cell.layout.setHover(cell.x, cell.y, it?.sx ?: 1, it?.sy ?: 1)
+        px = rx - offX + ax
+        py = ry - offY + ay
+        val cell = cellAt(px, py)
+        if (act.dropBar.hit(rx, ry) >= 0) clearTarget() else target(cell)
         val w = act.root.width
         val dir = if (rx < act.dp(34f)) -1 else if (rx > w - act.dp(34f)) 1 else 0
         if (dir != edgeDir) {
@@ -175,17 +190,24 @@ class DragController(private val act: LauncherActivity) {
             cancel()
             return
         }
+        px = rx - offX + ax
+        py = ry - offY + ay
         val bar = act.dropBar.hit(rx, ry)
-        val cell = cellAt(rx, ry)
+        val cell = cellAt(px, py)
         val it = item
         val a = app
         val cn = it?.cn ?: a?.cn
+        val x = column(cell)
+        val y = row(cell)
+        val shown = preview?.takeIf { p -> p.layout === cell.layout && p.x == x && p.y == y }?.moves
+        val folder = shown == null && intoFolder(cell, x, y)
+        val right = pushRight(cell, x)
         finish()
         when (bar) {
             DropBar.REMOVE -> if (it != null) act.removeItem(it)
             DropBar.INFO -> if (cn != null) act.appInfo(cn)
             DropBar.UNINSTALL -> if (cn != null) act.uninstall(cn)
-            else -> drop(cell, it, a)
+            else -> drop(cell, it, a, shown, folder, right)
         }
         act.afterDrag()
     }
@@ -201,8 +223,7 @@ class DragController(private val act: LauncherActivity) {
     private fun finish() {
         act.root.removeCallbacks(edgeRun)
         edgeDir = 0
-        hover?.clearHover()
-        hover = null
+        clearTarget()
         dv?.let { act.dragLayer.removeView(it) }
         dv = null
         src = null
@@ -212,6 +233,8 @@ class DragController(private val act: LauncherActivity) {
         started = false
     }
 
+    private fun scale(hot: Boolean): Float = if (hot) 1f else act.workspace.scaleX
+
     private fun cellAt(rx: Float, ry: Float): Cell {
         val hl = IntArray(2)
         act.hotseat.getLocationOnScreen(hl)
@@ -219,17 +242,138 @@ class DragController(private val act: LauncherActivity) {
         val layout = if (hot) act.hotseat else act.workspace.currentLayout()
         val loc = IntArray(2)
         layout.getLocationOnScreen(loc)
-        val sc = if (hot) 1f else act.workspace.scaleX
-        val cw = layout.width * sc / layout.cols
-        val ch = layout.height * sc / layout.rows
-        val cx = ((rx - loc[0]) / cw).toInt().coerceIn(0, layout.cols - 1)
-        val cy = if (hot) 0 else ((ry - loc[1]) / ch).toInt().coerceIn(0, layout.rows - 1)
+        val sc = scale(hot)
+        val cx = ((rx - loc[0] - layout.paddingLeft * sc) / (layout.cellW() * sc)).toInt().coerceIn(0, layout.cols - 1)
+        val cy = if (hot) 0 else ((ry - loc[1]) / (layout.cellH() * sc)).toInt().coerceIn(0, layout.rows - 1)
         return Cell(layout, hot, cx, cy)
     }
 
-    private fun drop(cell: Cell, existing: Item?, a: AppInfo?) {
-        val container = if (cell.hot) HOTSEAT else WORKSPACE
-        val screen = if (cell.hot) 0 else act.workspace.page
+    private fun column(cell: Cell): Int = cell.x.coerceIn(0, maxOf(0, COLS - (item?.sx ?: 1)))
+
+    private fun row(cell: Cell): Int = if (cell.hot) 0 else cell.y.coerceIn(0, maxOf(0, ROWS - (item?.sy ?: 1)))
+
+    private fun containerOf(cell: Cell): Long = if (cell.hot) HOTSEAT else WORKSPACE
+
+    private fun screenOf(cell: Cell): Int = if (cell.hot) 0 else act.workspace.page
+
+    private fun iconY(layout: CellLayout, target: Item): Float {
+        for (i in 0 until layout.childCount) {
+            val v = layout.getChildAt(i)
+            if (v.tag === target && v is BubbleView) return v.iconCenterY()
+        }
+        return layout.cellH() / 2f
+    }
+
+    private fun pushRight(cell: Cell, x: Int): Boolean {
+        val loc = IntArray(2)
+        cell.layout.getLocationOnScreen(loc)
+        return px <= loc[0] + (cell.layout.paddingLeft + (x + 0.5f) * cell.layout.cellW()) * scale(cell.hot)
+    }
+
+    private fun intoFolder(cell: Cell, x: Int, y: Int): Boolean {
+        val dragged = item
+        if (dragged != null && dragged.type != Item.APP) return false
+        val occ = Model.itemAt(containerOf(cell), screenOf(cell), x, y, dragged) ?: return false
+        if (occ.type == Item.WIDGET) return false
+        val loc = IntArray(2)
+        cell.layout.getLocationOnScreen(loc)
+        val sc = scale(cell.hot)
+        val cx = loc[0] + (cell.layout.paddingLeft + (x + 0.5f) * cell.layout.cellW()) * sc
+        val cy = loc[1] + (y * cell.layout.cellH() + iconY(cell.layout, occ)) * sc
+        return hypot(px - cx, py - cy) < IconCache.size(act) * 0.65f * sc
+    }
+
+    private fun target(cell: Cell) {
+        if (hover != null && hover !== cell.layout) hover?.clearHover()
+        hover = cell.layout
+        val x = column(cell)
+        val y = row(cell)
+        val p = preview
+        if (p != null) {
+            if (p.layout === cell.layout && p.x == x && p.y == y) return
+            revert()
+        }
+        if (intoFolder(cell, x, y)) {
+            cancelPending()
+            val occ = Model.itemAt(containerOf(cell), screenOf(cell), x, y, item) ?: return
+            cell.layout.setHover(x, y, 1, 1, iconY(cell.layout, occ))
+            return
+        }
+        cell.layout.setHover(x, y, item?.sx ?: 1, item?.sy ?: 1)
+        val q = pending
+        if (q != null && q.layout === cell.layout && q.x == x && q.y == y) return
+        cancelPending()
+        pending = Cell(cell.layout, cell.hot, x, y)
+        act.root.postDelayed(reorderRun, 300)
+    }
+
+    private fun showReorder() {
+        val t = pending ?: return
+        pending = null
+        if (!active || (!t.hot && t.layout !== act.workspace.currentLayout())) return
+        val moves = Model.makeRoom(containerOf(t), screenOf(t), t.x, t.y, item?.sx ?: 1, item?.sy ?: 1, item, pushRight(t, t.x)) ?: return
+        if (moves.isEmpty()) return
+        preview = Preview(t.layout, t.x, t.y, moves)
+        shift(t.layout, moves)
+    }
+
+    private fun shift(layout: CellLayout, moves: Map<Item, IntArray>) {
+        for (i in 0 until layout.childCount) {
+            val v = layout.getChildAt(i)
+            val it = v.tag as? Item ?: continue
+            if (it === item) continue
+            val to = moves[it]
+            val dx = if (to == null) 0f else (to[0] - it.x) * layout.cellW()
+            val dy = if (to == null) 0f else (to[1] - it.y) * layout.cellH()
+            v.animate().translationX(dx).translationY(dy).setDuration(180).start()
+        }
+    }
+
+    private fun revert() {
+        val p = preview ?: return
+        preview = null
+        shift(p.layout, emptyMap())
+    }
+
+    private fun cancelPending() {
+        act.root.removeCallbacks(reorderRun)
+        pending = null
+    }
+
+    private fun clearTarget() {
+        cancelPending()
+        revert()
+        hover?.clearHover()
+        hover = null
+    }
+
+    private fun join(it: Item, occ: Item, container: Long, screen: Int): Boolean {
+        if (it.type != Item.APP) return false
+        if (occ.type == Item.FOLDER) {
+            val n = Model.folderKids(occ.id).count { k -> k !== it }
+            it.container = occ.id
+            it.x = n
+            it.y = 0
+            it.screen = 0
+            return true
+        }
+        if (occ.type != Item.APP) return false
+        val f = Item(Model.newId(), Item.FOLDER, container, screen, occ.x, occ.y)
+        Model.items.add(f)
+        occ.container = f.id
+        occ.x = 0
+        occ.y = 0
+        occ.screen = 0
+        it.container = f.id
+        it.x = 1
+        it.y = 0
+        it.screen = 0
+        return true
+    }
+
+    private fun drop(cell: Cell, existing: Item?, a: AppInfo?, shown: Map<Item, IntArray>?, folder: Boolean, right: Boolean) {
+        val container = containerOf(cell)
+        val screen = screenOf(cell)
         val isNew = existing == null
         val it = existing ?: Item(Model.newId(), Item.APP, container, screen, 0, 0).also { n ->
             n.cn = a!!.cn
@@ -237,45 +381,23 @@ class DragController(private val act: LauncherActivity) {
         }
         val cx = cell.x.coerceIn(0, COLS - it.sx)
         val cy = if (cell.hot) 0 else cell.y.coerceIn(0, ROWS - it.sy)
-        var done = false
         val occ = Model.itemAt(container, screen, cx, cy, it)
-        if (it.type == Item.APP && occ != null) {
-            if (occ.type == Item.FOLDER) {
-                val n = Model.folderKids(occ.id).count { k -> k !== it }
-                it.container = occ.id
-                it.x = n
-                it.y = 0
-                it.screen = 0
-                done = true
-            } else if (occ.type == Item.APP) {
-                val f = Item(Model.newId(), Item.FOLDER, container, screen, occ.x, occ.y)
-                Model.items.add(f)
-                occ.container = f.id
-                occ.x = 0
-                occ.y = 0
-                occ.screen = 0
-                it.container = f.id
-                it.x = 1
-                it.y = 0
-                it.screen = 0
-                done = true
-            }
-        }
-        if (!done) {
-            if (Model.areaFree(container, screen, cx, cy, it.sx, it.sy, it)) {
-                place(it, container, screen, cx, cy)
-                done = true
-            } else {
-                val n = nearest(it, container, screen, cx, cy)
-                if (n != null) {
-                    place(it, container, screen, n[0], n[1])
-                    done = true
+        if (!(folder && occ != null && join(it, occ, container, screen))) {
+            val moves = shown ?: Model.makeRoom(container, screen, cx, cy, it.sx, it.sy, it, right)
+            if (moves != null) {
+                for ((m, c) in moves) {
+                    m.x = c[0]
+                    m.y = c[1]
                 }
+                place(it, container, screen, cx, cy)
+            } else if (!(occ != null && join(it, occ, container, screen))) {
+                val n = nearest(it, container, screen, cx, cy)
+                if (n == null) {
+                    act.toast("No more room")
+                    return
+                }
+                place(it, container, screen, n[0], n[1])
             }
-        }
-        if (!done) {
-            act.toast("No more room")
-            return
         }
         if (isNew && !Model.items.contains(it)) Model.items.add(it)
     }

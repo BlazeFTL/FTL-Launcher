@@ -11,6 +11,7 @@ object Prefs {
     val defaults: Map<String, Any> = mapOf(
         "lock_layout" to false,
         "add_new_icons" to true,
+        "fill_gaps" to false,
         "double_tap_sleep" to true,
         "wp_scroll" to false,
         "wp_zoom" to true,

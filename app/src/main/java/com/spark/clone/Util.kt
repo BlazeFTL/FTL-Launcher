@@ -22,6 +22,7 @@ object C {
     val CARD = 0xFFFBEEEC.toInt()
     val TEXT = 0xFF1E1918.toInt()
     val TEXT2 = 0xFF534341.toInt()
+    val LABEL = 0xFF362F2E.toInt()
     val OFF_TRACK = 0xFF6D5A58.toInt()
     val OFF_THUMB = 0xFFF2D6D2.toInt()
     val DARK = 0xFF4A3F3E.toInt()

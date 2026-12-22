@@ -368,6 +368,7 @@ class SettingsActivity : Activity() {
         section("General", true)
         switchRow("Lock layout", "Prevent icons and widgets from being added, removed or moved", "lock_layout")
         switchRow("Add app icons to home screen", "For new apps", "add_new_icons")
+        switchRow("Fill gaps after uninstall", "Shift icons back on all pages except the home page", "fill_gaps")
         switchRow("Double tap to sleep", "Double tap on empty space for screen off", "double_tap_sleep") { on ->
             if (on && !lockServiceOn()) {
                 Toast.makeText(this, "Enable the FTL Launcher accessibility service", Toast.LENGTH_LONG).show()

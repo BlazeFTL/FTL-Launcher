@@ -47,8 +47,8 @@ class Quickspace(ctx: Context) : LinearLayout(ctx) {
         setPadding(context.dpi(25f), 0, context.dpi(25f), 0)
         msgRow.orientation = HORIZONTAL
         msgRow.gravity = Gravity.CENTER_VERTICAL
-        val ip = LayoutParams(context.dpi(18f), context.dpi(18f))
-        ip.rightMargin = context.dpi(7f)
+        val ip = LayoutParams(context.dpi(20f), context.dpi(20f))
+        ip.rightMargin = context.dpi(6f)
         msgRow.addView(icon, ip)
         msgRow.addView(msg, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(greet, LayoutParams(LayoutParams.WRAP_CONTENT, context.dpi(30.5f)))
@@ -75,7 +75,7 @@ class Quickspace(ctx: Context) : LinearLayout(ctx) {
     }
 
     private fun line(): TextView = TextView(context).apply {
-        textSize = 17f
+        textSize = 18f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER_VERTICAL
         setSingleLine()

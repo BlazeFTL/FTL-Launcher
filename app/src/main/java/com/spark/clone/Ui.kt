@@ -382,6 +382,7 @@ class RowDivider(ctx: Context) : View(ctx)
 
 class ScrollThumb(ctx: Context, private val grid: GridView) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.RED }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1A000000 }
     private var frac = 0f
     private var maxRow = 1
     private var show = false
@@ -395,20 +396,23 @@ class ScrollThumb(ctx: Context, private val grid: GridView) : View(ctx) {
         val rh = maxOf(1, ch?.height ?: 1)
         val first = grid.firstVisiblePosition / cols
         val off = if (ch != null) -ch.top.toFloat() / rh else 0f
-        val vis = maxOf(1, grid.height / rh)
+        val vis = maxOf(1, (grid.height - grid.paddingBottom) / rh)
         maxRow = maxOf(1, rows - vis)
         frac = ((first + off) / maxRow).coerceIn(0f, 1f)
         show = rows > vis
         invalidate()
     }
 
-    private fun thumbH(): Float = dp(51f)
+    private fun thumbH(): Float = dp(52f)
 
     override fun onDraw(c: Canvas) {
         if (!show) return
-        val w = dp(6f)
+        val w = dp(7.5f)
+        val mid = width - w / 2f
+        val t = dp(3f)
+        c.drawRoundRect(mid - t, 0f, mid + t, height.toFloat(), t, t, track)
         val top = frac * (height - thumbH())
-        c.drawRoundRect(width - w, top, width + w, top + thumbH(), w / 2f, w / 2f, p)
+        c.drawRoundRect(width - w, top, width.toFloat(), top + thumbH(), w / 2f, w / 2f, p)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

@@ -1,5 +1,6 @@
 package com.spark.clone
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -19,23 +20,35 @@ import android.view.View
 import android.view.ViewGroup
 
 class FolderDrawable(private val icons: List<Bitmap>) : Drawable() {
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2F6ECEA.toInt() }
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.CARD }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val rect = RectF()
     private var a = 255
 
     override fun draw(c: Canvas) {
         val b = bounds
         val s = b.width().toFloat()
-        bg.alpha = a * 242 / 255
-        c.drawCircle(b.left + s / 2f, b.top + s / 2f, s / 2f, bg)
-        val cell = s * 0.34f
-        val start = s * 0.16f
-        val gap = s * 0.02f
+        val cx = b.left + s / 2f
+        val cy = b.top + s / 2f
+        bg.alpha = a
+        c.drawCircle(cx, cy, s / 2f, bg)
+        val n = minOf(icons.size, 4)
+        val half = s * when (n) {
+            2 -> 0.23f
+            3 -> 0.21f
+            else -> 0.205f
+        }
+        val spots = when (n) {
+            2 -> floatArrayOf(-0.285f, 0f, 0.285f, 0f)
+            3 -> floatArrayOf(-0.24f, -0.2f, 0.24f, -0.2f, 0f, 0.23f)
+            else -> floatArrayOf(-0.245f, -0.245f, 0.245f, -0.245f, -0.245f, 0.245f, 0.245f, 0.245f)
+        }
         p.alpha = a
-        for ((i, ic) in icons.take(4).withIndex()) {
-            val x = b.left + start + (i % 2) * (cell + gap)
-            val y = b.top + start + (i / 2) * (cell + gap)
-            c.drawBitmap(ic, null, RectF(x, y, x + cell, y + cell), p)
+        for (i in 0 until n) {
+            val x = cx + spots[i * 2] * s
+            val y = cy + spots[i * 2 + 1] * s
+            rect.set(x - half, y - half, x + half, y + half)
+            c.drawBitmap(icons[i], null, rect, p)
         }
     }
 
@@ -54,6 +67,7 @@ class BubbleView(ctx: Context) : View(ctx) {
         const val DESK = 0
         const val HOT = 1
         const val DARK = 2
+        const val FOLDER = 3
     }
 
     var icon: Drawable? = null
@@ -108,7 +122,7 @@ class BubbleView(ctx: Context) : View(ctx) {
         styledRev = Prefs.rev
         mode = m
         iconPx = IconCache.size(context)
-        textPx = context.sp(13f * Prefs.int("font_size") / 100f)
+        textPx = context.sp(13f * Prefs.int("font_size") / 100f) * (if (m == FOLDER) 0.93f else 1f)
         lines = Prefs.int("label_lines")
         when (m) {
             DESK -> {
@@ -127,7 +141,7 @@ class BubbleView(ctx: Context) : View(ctx) {
             }
             else -> {
                 showLabel = Prefs.bool("drawer_labels")
-                textColor = C.TEXT
+                textColor = C.LABEL
                 shadow = false
                 topPad = context.dpi(8.5f)
                 centerV = !showLabel
@@ -136,8 +150,16 @@ class BubbleView(ctx: Context) : View(ctx) {
         buildLayout()
     }
 
+    fun iconCenterY(): Float = (if (centerV) (height - iconPx) / 2 else topPad) + iconPx / 2f
+
     private fun buildLayout() {
-        val w = width - context.dpi(14f)
+        val w = width - context.dpi(
+            when (mode) {
+                DARK -> 8f
+                FOLDER -> 6f
+                else -> 14f
+            }
+        )
         if (!showLabel || label.isEmpty() || w <= 0) {
             layout = null
             return
@@ -192,20 +214,27 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
     private var hy = -1
     private var hsx = 1
     private var hsy = 1
+    private var ring = -1f
     private val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.STROKE
         strokeWidth = ctx.dp(2.5f)
     }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FBEEEC.toInt() }
+
+    fun cellW(): Float = (width - paddingLeft - paddingRight).toFloat() / cols
+    fun cellH(): Float = height.toFloat() / rows
 
     init {
+        setPadding(ctx.dpi(8.5f), 0, ctx.dpi(8.5f), 0)
         setWillNotDraw(false)
         clipChildren = false
         clipToPadding = false
     }
 
-    fun setHover(x: Int, y: Int, sx: Int, sy: Int) {
-        if (x == hx && y == hy && sx == hsx && sy == hsy) return
+    fun setHover(x: Int, y: Int, sx: Int, sy: Int, ringY: Float = -1f) {
+        if (x == hx && y == hy && sx == hsx && sy == hsy && ringY == ring) return
+        ring = ringY
         hx = x
         hy = y
         hsx = sx
@@ -224,11 +253,12 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
         val w = MeasureSpec.getSize(ws)
         val h = MeasureSpec.getSize(hs)
         setMeasuredDimension(w, h)
+        val iw = w - paddingLeft - paddingRight
         for (i in 0 until childCount) {
             val v = getChildAt(i)
             val it = v.tag as Item
-            val x0 = it.x * w / cols
-            val x1 = (it.x + it.sx) * w / cols
+            val x0 = it.x * iw / cols
+            val x1 = (it.x + it.sx) * iw / cols
             val y0 = it.y * h / rows
             val y1 = (it.y + it.sy) * h / rows
             v.measure(MeasureSpec.makeMeasureSpec(x1 - x0, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(y1 - y0, MeasureSpec.EXACTLY))
@@ -236,12 +266,12 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val w = r - l
+        val w = r - l - paddingLeft - paddingRight
         val h = b - t
         for (i in 0 until childCount) {
             val v = getChildAt(i)
             val it = v.tag as Item
-            val x0 = it.x * w / cols
+            val x0 = paddingLeft + it.x * w / cols
             val y0 = it.y * h / rows
             v.layout(x0, y0, x0 + v.measuredWidth, y0 + v.measuredHeight)
         }
@@ -250,11 +280,15 @@ class CellLayout(ctx: Context, val cols: Int, val rows: Int) : ViewGroup(ctx) {
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
         if (hx < 0) return
-        val cw = width.toFloat() / cols
-        val ch = height.toFloat() / rows
+        val cw = cellW()
+        val ch = cellH()
+        if (ring >= 0f) {
+            c.drawCircle(paddingLeft + (hx + 0.5f) * cw, hy * ch + ring, IconCache.size(context) * 0.65f, ringPaint)
+            return
+        }
         val pad = context.dp(6f) + hp.strokeWidth / 2f
         c.drawRoundRect(
-            hx * cw + pad, hy * ch + pad, (hx + hsx) * cw - pad, (hy + hsy) * ch - pad,
+            paddingLeft + hx * cw + pad, hy * ch + pad, paddingLeft + (hx + hsx) * cw - pad, (hy + hsy) * ch - pad,
             context.dp(22f), context.dp(22f), hp
         )
     }
@@ -266,12 +300,31 @@ class PageDots(ctx: Context) : View(ctx) {
     private var barF = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    private var shown = 1f
+    private var fader: ValueAnimator? = null
+    private val fade = Runnable {
+        fader = ValueAnimator.ofFloat(shown, 0f).apply {
+            duration = 300
+            addUpdateListener {
+                shown = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
     fun setBar(f: Float) {
         barF = f
         invalidate()
     }
 
     fun update(count: Int, position: Float) {
+        if (count != n || position != pos) {
+            removeCallbacks(fade)
+            fader?.cancel()
+            shown = 1f
+            if (Math.abs(position - Math.round(position)) < 0.01f) postDelayed(fade, 500)
+        }
         n = count
         pos = position
         visibility = if (count > 1) VISIBLE else INVISIBLE
@@ -289,7 +342,7 @@ class PageDots(ctx: Context) : View(ctx) {
             for (i in 0 until n) {
                 val d = Math.abs(i - pos).coerceAtMost(1f)
                 p.color = Color.WHITE
-                p.alpha = ((110 + 145 * (1f - d)) * (1f - barF)).toInt()
+                p.alpha = ((110 + 145 * (1f - d)) * (1f - barF) * shown).toInt()
                 c.drawCircle(x0 + i * gap, cy, r + dp(1.5f) * (1f - d), p)
             }
         }

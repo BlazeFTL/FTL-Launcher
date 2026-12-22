@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Process
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 
 const val WORKSPACE = -100L
 const val HOTSEAT = -101L
@@ -106,7 +107,7 @@ object Model {
         }
         nextId = (items.maxOfOrNull { it.id } ?: 0L) + 1
         val valid = apps.map { it.cn }.toSet()
-        items.removeAll { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+        removeApps { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
         normalize()
         save()
     }
@@ -142,6 +143,11 @@ object Model {
     }
 
     fun normalize() {
+        normalizeFolders()
+        compactScreens()
+    }
+
+    private fun normalizeFolders() {
         val folders = items.filter { it.type == Item.FOLDER }
         for (f in folders) {
             val kids = items.filter { it.container == f.id }.sortedBy { it.x }
@@ -164,11 +170,88 @@ object Model {
         }
         val ids = items.filter { it.type == Item.FOLDER }.map { it.id }.toSet()
         items.removeAll { it.container > 0 && it.container !in ids }
-        val used = items.filter { it.container == WORKSPACE }.map { it.screen }.toSortedSet()
+    }
+
+    private fun compactScreens() {
+        val used = (items.filter { it.container == WORKSPACE }.map { it.screen } + 0).toSortedSet()
         val map = HashMap<Int, Int>()
         var n = 0
         for (s in used) map[s] = n++
         for (i in items) if (i.container == WORKSPACE) i.screen = map[i.screen] ?: 0
+    }
+
+    fun removeApps(gone: (Item) -> Boolean) {
+        fun shiftable() = items.filter { it.container == WORKSPACE && it.screen > 0 && it.type != Item.WIDGET }
+        val before = shiftable().groupBy({ it.screen }, { it.y * COLS + it.x })
+        if (!items.removeAll(gone)) return
+        normalizeFolders()
+        if (!Prefs.bool("fill_gaps")) return
+        val after = shiftable().groupBy { it.screen }
+        for ((screen, cells) in before) {
+            val left = (after[screen] ?: continue).sortedBy { it.y * COLS + it.x }
+            val slots = cells.sorted()
+            left.forEachIndexed { i, item ->
+                item.x = slots[i] % COLS
+                item.y = slots[i] / COLS
+            }
+        }
+    }
+
+    fun makeRoom(container: Long, screen: Int, x: Int, y: Int, sx: Int, sy: Int, ignore: Item?, pushRight: Boolean): Map<Item, IntArray>? {
+        val rows = if (container == HOTSEAT) 1 else ROWS
+        if (x + sx > COLS || y + sy > rows) return null
+        val others = items.filter { it !== ignore && it.container == container && (container != WORKSPACE || it.screen == screen) }
+        val hit = others.filter { x < it.x + it.sx && x + sx > it.x && y < it.y + it.sy && y + sy > it.y }
+        if (hit.isEmpty()) return emptyMap()
+        if (hit.any { it.type == Item.WIDGET }) return null
+        val minY = if (container == WORKSPACE && screen == 0) minOf(BASE, y) else 0
+        fun at(cx: Int, cy: Int) = others.firstOrNull { cx >= it.x && cx < it.x + it.sx && cy >= it.y && cy < it.y + it.sy }
+        fun free(cx: Int, cy: Int) = cx in 0 until COLS && cy in minY until rows && at(cx, cy) == null &&
+            !(cx >= x && cx < x + sx && cy >= y && cy < y + sy)
+        if (sx == 1 && sy == 1) {
+            val first = hit[0]
+            fun shiftTo(dir: Int, d: Int): Map<Item, IntArray>? {
+                if (!free(x + dir * d, y)) return null
+                val run = (1 until d).map { at(x + dir * it, y) }
+                if (run.any { it == null || it.type == Item.WIDGET }) return null
+                val moves = HashMap<Item, IntArray>()
+                moves[first] = intArrayOf(x + dir, y)
+                run.forEachIndexed { k, m -> moves[m!!] = intArrayOf(x + dir * (k + 2), y) }
+                return moves
+            }
+            val origin = ignore?.takeIf { it.container == container && (container != WORKSPACE || it.screen == screen) && it.y == y }
+            if (origin != null) {
+                val dir = if (origin.x < x) -1 else 1
+                for (d in 1..abs(origin.x - x)) shiftTo(dir, d)?.let { return it }
+            }
+            val side = if (pushRight) 1 else -1
+            for ((dx, dy) in listOf(side to 0, -side to 0, 0 to -1, 0 to 1)) {
+                if (free(x + dx, y + dy)) return mapOf(first to intArrayOf(x + dx, y + dy))
+            }
+            for (d in 2 until COLS) {
+                for (dir in intArrayOf(side, -side)) shiftTo(dir, d)?.let { return it }
+            }
+        }
+        val moves = HashMap<Item, IntArray>()
+        val taken = HashSet<Int>()
+        for (h in hit) {
+            var best: IntArray? = null
+            var bd = Int.MAX_VALUE
+            for (cy in minY until rows) {
+                for (cx in 0 until COLS) {
+                    if (!free(cx, cy) || cy * COLS + cx in taken) continue
+                    val d = abs(cx - h.x) + abs(cy - h.y)
+                    if (d < bd) {
+                        bd = d
+                        best = intArrayOf(cx, cy)
+                    }
+                }
+            }
+            val b = best ?: return null
+            taken.add(b[1] * COLS + b[0])
+            moves[h] = b
+        }
+        return moves
     }
 
     fun reorganize(screen: Int): Boolean {
@@ -216,10 +299,10 @@ object Model {
         return true
     }
 
-    fun findSpace(sx: Int, sy: Int): Triple<Int, Int, Int>? {
+    fun findSpace(sx: Int, sy: Int, from: Int = 0): Triple<Int, Int, Int>? {
         if (sx > COLS || sy > ROWS) return null
-        for (s in 0..pages()) {
-            val ys = (BASE..ROWS - sy).toList() + (0 until minOf(BASE, ROWS - sy + 1)).toList()
+        for (s in from..maxOf(from, pages())) {
+            val ys = if (s == 0) (BASE..ROWS - sy).toList() + (0 until minOf(BASE, ROWS - sy + 1)).toList() else (0..ROWS - sy).toList()
             for (y in ys) {
                 for (x in 0..COLS - sx) {
                     if (areaFree(WORKSPACE, s, x, y, sx, sy, null)) return Triple(s, x, y)
@@ -230,7 +313,7 @@ object Model {
     }
 
     fun addApp(cn: ComponentName): Boolean {
-        val t = findSpace(1, 1) ?: return false
+        val t = findSpace(1, 1, 1) ?: return false
         val i = Item(newId(), Item.APP, WORKSPACE, t.first, t.second, t.third)
         i.cn = cn
         i.title = label(cn)
