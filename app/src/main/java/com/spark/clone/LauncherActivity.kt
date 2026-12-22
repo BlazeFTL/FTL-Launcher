@@ -90,8 +90,9 @@ class LauncherActivity : Activity() {
     private lateinit var scrim: View
     private lateinit var dots: PageDots
     private lateinit var qsb: LinearLayout
+    private lateinit var qsbG: GlyphView
+    private lateinit var qsbVoice: GlyphView
     private lateinit var qsbLens: GlyphView
-    private lateinit var qsbText: TextView
     private lateinit var wm: WallpaperManager
 
     var insetTop = 0
@@ -252,38 +253,43 @@ class LauncherActivity : Activity() {
         qsb.orientation = LinearLayout.HORIZONTAL
         qsb.gravity = Gravity.CENTER_VERTICAL
         qsb.visibility = View.GONE
-        val si = GlyphView(this, GlyphView.SEARCH, 0xFF5F6368.toInt())
-        qsb.addView(si, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { leftMargin = dpi(18f) })
-        qsbText = TextView(this)
-        qsbText.text = "Search"
-        qsbText.textSize = 16f
-        qsbText.setPadding(dpi(12f), 0, 0, 0)
-        qsb.addView(qsbText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        qsbLens = GlyphView(this, GlyphView.LENS)
-        qsb.addView(qsbLens, LinearLayout.LayoutParams(dpi(26f), dpi(26f)).apply { rightMargin = dpi(18f) })
-        qsb.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (e: Exception) {
-                animateDrawer(1f)
-            }
+        qsbG = GlyphView(this, GlyphView.GOOGLE)
+        qsb.addView(qsbG, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { leftMargin = dpi(24f) })
+        qsb.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        qsbVoice = GlyphView(this, GlyphView.VOICE)
+        qsb.addView(qsbVoice, LinearLayout.LayoutParams(dpi(28f), dpi(26f)).apply { rightMargin = dpi(21f) })
+        qsbLens = GlyphView(this, GlyphView.SCAN)
+        qsb.addView(qsbLens, LinearLayout.LayoutParams(dpi(26f), dpi(26f)).apply { rightMargin = dpi(23f) })
+        qsb.setOnClickListener { openSearch(Intent(Intent.ACTION_WEB_SEARCH)) }
+        qsbVoice.setOnClickListener { openSearch(Intent("android.speech.action.WEB_SEARCH")) }
+        qsbLens.setOnClickListener {
+            openSearch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens")).setPackage("com.google.android.googlequicksearchbox"))
+        }
+    }
+
+    private fun openSearch(i: Intent) {
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            animateDrawer(1f)
         }
     }
 
     private fun styleQsb() {
         qsb.visibility = if (Prefs.bool("qsb")) View.VISIBLE else View.GONE
         val themed = Prefs.bool("themed_qsb")
-        val mono = Prefs.bool("mono_qsb")
         qsb.background = rrect(if (themed) C.CARD else Color.WHITE, dp(28f) * Prefs.int("qsb_radius") / 100f)
-        qsbLens.mono = mono
-        qsbLens.invalidate()
-        qsbText.setTextColor(if (themed) C.TEXT2 else 0xFF5F6368.toInt())
+        for (g in listOf(qsbG, qsbVoice, qsbLens)) {
+            g.color = 0xFF333333.toInt()
+            g.mono = Prefs.bool("mono_qsb")
+            g.invalidate()
+        }
     }
 
     fun applyLayout() {
         val h = if (root.height > 0) root.height else resources.displayMetrics.heightPixels
         val hotH = dpi(72f)
-        val qsbH = if (Prefs.bool("qsb")) dpi(64f) else 0
+        val qsbH = if (Prefs.bool("qsb")) dpi(74f) else 0
         val avail = h - insetTop - insetBottom - hotH - qsbH - dpi(8f)
         val wsH = maxOf(avail, dpi(300f))
         val drop = if (qsbH == 0) dpi(7f) else 0
@@ -301,8 +307,8 @@ class LauncherActivity : Activity() {
         put(cards, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH - drop)
         put(workspace, m, wsH, bot, 0, 0, 0, insetBottom + hotH + qsbH - drop)
         put(dots, m, dpi(16f), bot, 0, 0, 0, insetBottom + hotH + qsbH - dpi(6f))
-        put(qsb, m, dpi(52f), bot, dpi(16f), 0, dpi(16f), insetBottom + hotH + dpi(6f))
-        put(hotseat, m, hotH, bot, 0, 0, 0, insetBottom)
+        put(qsb, m, dpi(52f), bot, dpi(47f), 0, dpi(47f), insetBottom + dpi(7f))
+        put(hotseat, m, hotH, bot, 0, 0, 0, insetBottom + if (qsbH == 0) 0 else dpi(78f))
         put(dropBar, wc, dpi(56f), Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, insetTop + dpi(34f), 0, 0)
         put(drawer, m, m, top, 0, 0, 0, 0)
         put(dragLayer, m, m, top, 0, 0, 0, 0)

@@ -27,6 +27,13 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         const val TRASH = 9
         const val HIDE = 10
         const val CLOSE = 11
+        const val GOOGLE = 12
+        const val VOICE = 13
+        const val SCAN = 14
+        private const val G_BLUE = 0xFF4285F4.toInt()
+        private const val G_RED = 0xFFEA4335.toInt()
+        private const val G_YELLOW = 0xFFFBBC05.toInt()
+        private const val G_GREEN = 0xFF34A853.toInt()
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -67,6 +74,52 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
                 c.drawLine(s * 0.62f, s * 0.62f, s * 0.84f, s * 0.84f, p)
             }
             LENS -> drawLens(c, s)
+            GOOGLE -> {
+                val r = RectF(s * 0.12f, s * 0.12f, s * 0.88f, s * 0.88f)
+                p.strokeWidth = s * 0.085f
+                fun arc(from: Float, sweep: Float, col: Int) {
+                    p.color = if (mono) color else col
+                    c.drawArc(r, from, sweep, false, p)
+                }
+                arc(0f, 45f, G_BLUE)
+                arc(45f, 100f, G_GREEN)
+                arc(145f, 65f, G_YELLOW)
+                arc(210f, 108f, G_RED)
+                p.color = if (mono) color else G_BLUE
+                c.drawLine(s * 0.52f, s * 0.5f, s * 0.88f, s * 0.5f, p)
+            }
+            VOICE -> {
+                p.strokeWidth = s * 0.085f
+                val hs = floatArrayOf(0.14f, 0.5f, 0.9f, 0.56f, 0.56f, 0.14f)
+                val cols = intArrayOf(G_BLUE, G_RED, G_RED, G_YELLOW, G_GREEN, G_GREEN)
+                for (i in hs.indices) {
+                    p.color = if (mono) color else cols[i]
+                    val x = s * (0.07f + i * 0.172f)
+                    c.drawLine(x, s * (0.5f - hs[i] / 2f), x, s * (0.5f + hs[i] / 2f), p)
+                }
+            }
+            SCAN -> {
+                p.strokeWidth = s * 0.085f
+                fun corner(sx: Float, sy: Float, col: Int) {
+                    p.color = if (mono) color else col
+                    val path = Path()
+                    fun fx(v: Float) = s * (0.5f + sx * v)
+                    fun fy(v: Float) = s * (0.5f + sy * v)
+                    path.moveTo(fx(0.42f), fy(0.17f))
+                    path.lineTo(fx(0.42f), fy(0.28f))
+                    path.quadTo(fx(0.42f), fy(0.42f), fx(0.28f), fy(0.42f))
+                    path.lineTo(fx(0.17f), fy(0.42f))
+                    c.drawPath(path, p)
+                }
+                corner(-1f, -1f, G_RED)
+                corner(1f, -1f, G_BLUE)
+                corner(-1f, 1f, G_YELLOW)
+                p.color = if (mono) color else G_BLUE
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.17f, p)
+                p.style = Paint.Style.FILL
+                p.color = if (mono) color else G_GREEN
+                c.drawCircle(s * 0.79f, s * 0.79f, s * 0.1f, p)
+            }
             RESET -> drawReset(c, s)
             GEAR -> drawGear(c, s)
             WIDGETS -> drawWidgets(c, s)

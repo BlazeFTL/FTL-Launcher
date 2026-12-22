@@ -27,7 +27,7 @@ object Prefs {
         "extended" to true,
         "now_playing" to true,
         "qsb" to false,
-        "themed_qsb" to true,
+        "themed_qsb" to false,
         "mono_qsb" to true,
         "qsb_radius" to 100,
         "icon_pack" to "",
