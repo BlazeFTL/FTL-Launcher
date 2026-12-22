@@ -290,6 +290,29 @@ class SettingsActivity : Activity() {
             .show()
     }
 
+    private fun openProtected() {
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        @Suppress("DEPRECATION")
+        val i = km.createConfirmDeviceCredentialIntent("Hidden & Protected apps", "Confirm to open")
+        if (i == null) {
+            open("hidden")
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 21)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 21 && resultCode == RESULT_OK) open("hidden")
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (page == "hidden" && !isChangingConfigurations) finish()
+    }
+
     private fun open(target: String) {
         startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", target))
     }
@@ -428,7 +451,7 @@ class SettingsActivity : Activity() {
         switchRow("Allow home screen rotation", "When phone is rotated", "rotation")
         switchRow("High refresh rate", "Keep the display at your selected maximum refresh rate while the launcher is open", "max_refresh") { on -> setMaxRefreshRate(on) }
         sliderRow("Launcher vibration intensity", "vibration", 0, 10, 1, "")
-        clickRow("Hidden & Protected apps", null) { open("hidden") }
+        clickRow("Hidden & Protected apps", null) { openProtected() }
         clickRow("Restart", "Restart the launcher manually to apply any pending settings") {
             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 350)

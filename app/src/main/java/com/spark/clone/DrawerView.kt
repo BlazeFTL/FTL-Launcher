@@ -174,8 +174,22 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         }
     }
 
+    private var hiddenMode = false
+
+    fun showHidden(on: Boolean) {
+        if (hiddenMode == on) return
+        hiddenMode = on
+        edit.hint = if (on) "Hidden apps" else "Search this phone and more\u2026"
+        reload()
+    }
+
     fun reload() {
-        all = Model.visibleApps()
+        all = if (hiddenMode) {
+            val hidden = Prefs.strSet("hidden")
+            Model.apps.filter { it.cn.flattenToString() in hidden }
+        } else {
+            Model.visibleApps()
+        }
         IconCache.warm(act, all.map { it.cn })
         filter()
     }
@@ -209,6 +223,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         val imm = act.getSystemService(InputMethodManager::class.java)
         imm.hideSoftInputFromWindow(edit.windowToken, 0)
         grid.setSelection(0)
+        showHidden(false)
     }
 
     private fun rowPx(): Int {

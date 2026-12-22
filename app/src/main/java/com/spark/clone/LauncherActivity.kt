@@ -113,7 +113,7 @@ class LauncherActivity : Activity() {
             val h = if (::root.isInitialized && root.height > 0) root.height else resources.displayMetrics.heightPixels
             return maxOf(dp(200f), h * 0.25f)
         }
-    private var pendingAuth: ComponentName? = null
+    private var pendingAuth: (() -> Unit)? = null
     private var pendingWidget = -1
     private val torchState = HashMap<String, Boolean>()
     private val torchCb = object : CameraManager.TorchCallback() {
@@ -515,18 +515,35 @@ class LauncherActivity : Activity() {
 
     fun launch(cn: ComponentName, v: View?) {
         if (Prefs.strSet("locked").contains(cn.flattenToString())) {
-            val km = getSystemService(KeyguardManager::class.java)
-            val i = km.createConfirmDeviceCredentialIntent("Protected app", "Confirm to open")
-            if (i == null) {
-                startApp(cn, v)
-            } else {
-                pendingAuth = cn
-                @Suppress("DEPRECATION")
-                startActivityForResult(i, REQ_AUTH)
-            }
+            withAuth("Protected app") { startApp(cn, v) }
             return
         }
         startApp(cn, v)
+    }
+
+    private fun withAuth(title: String, action: () -> Unit) {
+        val km = getSystemService(KeyguardManager::class.java)
+        @Suppress("DEPRECATION")
+        val i = km.createConfirmDeviceCredentialIntent(title, "Confirm to open")
+        if (i == null) {
+            action()
+        } else {
+            pendingAuth = action
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_AUTH)
+        }
+    }
+
+    private fun openHiddenApps() {
+        if (Prefs.strSet("hidden").isEmpty()) {
+            toast("No hidden apps")
+            return
+        }
+        haptic()
+        withAuth("Hidden apps") {
+            drawer.showHidden(true)
+            root.post { animateDrawer(1f) }
+        }
     }
 
     private fun startApp(cn: ComponentName, v: View?) {
@@ -926,9 +943,9 @@ class LauncherActivity : Activity() {
             REQ_BIND -> if (resultCode == RESULT_OK) configureWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_CONFIG -> if (resultCode == RESULT_OK) finishWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_AUTH -> {
-                val c = pendingAuth
+                val action = pendingAuth
                 pendingAuth = null
-                if (resultCode == RESULT_OK && c != null) startApp(c, null)
+                if (resultCode == RESULT_OK) action?.invoke()
             }
         }
     }
@@ -1223,6 +1240,7 @@ class LauncherActivity : Activity() {
         setTransitionLayers(false)
         dragLayer.dismissOverlay()
         applyDrawerProgress(0f)
+        drawer.showHidden(false)
     }
 
     override fun onDestroy() {
@@ -1244,6 +1262,8 @@ class LauncherActivity : Activity() {
         private var startP = 0f
         private var swiping = false
         private var pulled = false
+        private var multi = false
+        private var threeY = -1f
         private var vt: VelocityTracker? = null
         private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop * 0.75f
         private val maxFling = ViewConfiguration.get(this@LauncherActivity).scaledMaximumFlingVelocity.toFloat()
@@ -1263,14 +1283,36 @@ class LauncherActivity : Activity() {
             downY = ev.y
             swiping = false
             pulled = false
+            multi = false
+            threeY = -1f
             vt?.recycle()
             vt = VelocityTracker.obtain()
             vt?.addMovement(ev)
             if (drawerSpring.running) beginSwipe(drawerProgress, ev.y)
         }
 
+        private fun averageY(ev: MotionEvent): Float {
+            var sum = 0f
+            for (i in 0 until ev.pointerCount) sum += ev.getY(i)
+            return sum / ev.pointerCount
+        }
+
+        private fun threeFinger(ev: MotionEvent) {
+            if (ev.pointerCount > 1) multi = true
+            if (swiping || drawerProgress != 0f) return
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_POINTER_DOWN -> if (ev.pointerCount == 3 && !pulled) threeY = averageY(ev)
+                MotionEvent.ACTION_POINTER_UP -> threeY = -1f
+                MotionEvent.ACTION_MOVE -> if (threeY >= 0f && ev.pointerCount >= 3 && averageY(ev) - threeY > dp(70f)) {
+                    threeY = -1f
+                    pulled = true
+                    openHiddenApps()
+                }
+            }
+        }
+
         private fun detect(ev: MotionEvent, allowClose: Boolean) {
-            if (pulled) return
+            if (pulled || (multi && drawerProgress == 0f)) return
             val dy = ev.y - downY
             val dx = ev.x - downX
             val closed = drawerProgress == 0f
@@ -1310,6 +1352,7 @@ class LauncherActivity : Activity() {
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (!canSwipe()) return false
+            if (ev.actionMasked != MotionEvent.ACTION_DOWN) threeFinger(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> begin(ev)
                 MotionEvent.ACTION_MOVE -> {
@@ -1325,11 +1368,13 @@ class LauncherActivity : Activity() {
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             if (!canSwipe() && !swiping) return false
+            if (ev.actionMasked != MotionEvent.ACTION_DOWN) threeFinger(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (!swiping) begin(ev)
                     return swiping || drawerProgress == 0f
                 }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> return true
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(ev)
                     if (!swiping) detect(ev, false)
@@ -1342,7 +1387,7 @@ class LauncherActivity : Activity() {
                     release()
                 }
             }
-            return swiping
+            return swiping || multi
         }
     }
 
