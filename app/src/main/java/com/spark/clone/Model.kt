@@ -254,10 +254,25 @@ object Model {
         return moves
     }
 
+    private fun dropIntoGaps(movable: List<Item>): Boolean {
+        var changed = false
+        for (item in movable) {
+            for (y in ROWS - 1 downTo maxOf(item.y + 1, BASE)) {
+                val x = (0 until COLS).firstOrNull { areaFree(WORKSPACE, 0, it, y, 1, 1, null) } ?: continue
+                item.x = x
+                item.y = y
+                changed = true
+                break
+            }
+        }
+        return changed
+    }
+
     fun reorganize(screen: Int): Boolean {
         val ws = items.filter { it.container == WORKSPACE && it.screen == screen }
         val widgets = ws.filter { it.type == Item.WIDGET }
         val movable = ws.filter { it.type != Item.WIDGET }.sortedWith(compareBy<Item>({ it.y }, { it.x }))
+        if (screen == 0) return dropIntoGaps(movable)
         val cells = ArrayList<IntArray>()
         for (y in 0 until ROWS) for (x in 0 until COLS) cells.add(intArrayOf(x, y))
         val free = cells.filter { c -> widgets.none { w -> c[0] >= w.x && c[0] < w.x + w.sx && c[1] >= w.y && c[1] < w.y + w.sy } }
