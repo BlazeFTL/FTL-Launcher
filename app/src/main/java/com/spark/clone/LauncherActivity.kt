@@ -1109,6 +1109,13 @@ class LauncherActivity : Activity() {
             .show()
     }
 
+    private fun expandNotifications() {
+        try {
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar"))
+        } catch (e: Exception) {
+        }
+    }
+
     fun reorganizeHome() {
         if (drag.active || drawerProgress > 0f || Prefs.bool("lock_layout")) return
         val pageIdx = workspace.page
@@ -1230,6 +1237,7 @@ class LauncherActivity : Activity() {
         private var downY = 0f
         private var startP = 0f
         private var swiping = false
+        private var pulled = false
         private var vt: VelocityTracker? = null
         private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop * 0.75f
         private val maxFling = ViewConfiguration.get(this@LauncherActivity).scaledMaximumFlingVelocity.toFloat()
@@ -1248,6 +1256,7 @@ class LauncherActivity : Activity() {
             downX = ev.x
             downY = ev.y
             swiping = false
+            pulled = false
             vt?.recycle()
             vt = VelocityTracker.obtain()
             vt?.addMovement(ev)
@@ -1255,12 +1264,16 @@ class LauncherActivity : Activity() {
         }
 
         private fun detect(ev: MotionEvent, allowClose: Boolean) {
+            if (pulled) return
             val dy = ev.y - downY
             val dx = ev.x - downX
             val closed = drawerProgress == 0f
             val open = drawerProgress == 1f
             if (closed && -dy > slop * 1.3f && -dy > abs(dx) * 1.35f) {
                 beginSwipe(0f, ev.y)
+            } else if (closed && dy > slop * 2.5f && dy > abs(dx) * 1.5f) {
+                pulled = true
+                expandNotifications()
             } else if (allowClose && open && dy > slop && dy > abs(dx) * 1.5f && drawer.atTop()) {
                 beginSwipe(1f, ev.y)
             }
@@ -1301,7 +1314,7 @@ class LauncherActivity : Activity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (!swiping) release()
             }
-            return swiping
+            return swiping || pulled
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
