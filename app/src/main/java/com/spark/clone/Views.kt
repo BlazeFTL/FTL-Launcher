@@ -198,7 +198,7 @@ class BubbleView(ctx: Context) : View(ctx) {
         val ly = layout
         if (ly != null) {
             c.save()
-            c.translate((width - ly.width) / 2f, (top + iconPx + context.dpi(9.5f)).toFloat())
+            c.translate((width - ly.width) / 2f, (top + iconPx + context.dpi(if (mode == DARK) 11.5f else 9.5f)).toFloat())
             ly.draw(c)
             c.restore()
         }

@@ -162,23 +162,38 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
 
     private fun drawLens(c: Canvas, s: Float) {
         val gray = 0xFF5F6368.toInt()
-        val cols = if (mono) intArrayOf(gray, gray, gray, gray)
-        else intArrayOf(0xFFEA4335.toInt(), 0xFF4285F4.toInt(), 0xFF34A853.toInt(), 0xFFFBBC05.toInt())
-        val r = RectF(s * 0.12f, s * 0.12f, s * 0.88f, s * 0.88f)
-        val h = s / 2f
-        val quads = arrayOf(RectF(0f, 0f, h, h), RectF(h, 0f, s, h), RectF(h, h, s, s), RectF(0f, h, h, s))
-        p.strokeCap = Paint.Cap.BUTT
-        p.strokeWidth = s * 0.1f
-        for (i in 0..3) {
+        val blue = if (mono) gray else 0xFF4285F4.toInt()
+        val red = if (mono) gray else 0xFFEA4335.toInt()
+        val yellow = if (mono) gray else 0xFFFBBC05.toInt()
+        val green = if (mono) gray else 0xFF34A853.toInt()
+        val r = RectF(s * 0.072f, s * 0.222f, s * 0.928f, s * 0.878f)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.104f
+        fun frame(col: Int, vararg pts: Float) {
+            val clip = Path()
+            clip.moveTo(pts[0] * s, pts[1] * s)
+            for (i in 2 until pts.size step 2) clip.lineTo(pts[i] * s, pts[i + 1] * s)
+            clip.close()
             c.save()
-            c.clipRect(quads[i])
-            p.color = cols[i]
-            c.drawRoundRect(r, s * 0.22f, s * 0.22f, p)
+            c.clipPath(clip)
+            p.color = col
+            c.drawRoundRect(r, s * 0.14f, s * 0.14f, p)
             c.restore()
         }
+        frame(red, 1.05f, 0f, 1.05f, 1.05f, 0f, 1.05f)
+        frame(blue, 0f, 0f, 1.05f, 0f, 0f, 1.05f)
+        frame(yellow, 0f, 0.49f, 0.51f, 1f, 0f, 1f)
+        frame(green, 0.55f, 0f, 1f, 0f, 1f, 0.45f)
         p.style = Paint.Style.FILL
-        p.color = cols[1]
-        c.drawCircle(h, h, s * 0.14f, p)
+        p.color = blue
+        val bump = Path()
+        bump.moveTo(s * 0.27f, s * 0.19f)
+        bump.lineTo(s * 0.38f, s * 0.07f)
+        bump.lineTo(s * 0.62f, s * 0.07f)
+        bump.lineTo(s * 0.73f, s * 0.19f)
+        bump.close()
+        c.drawPath(bump, p)
+        c.drawCircle(s * 0.5f, s * 0.55f, s * 0.162f, p)
     }
 
     private fun drawReset(c: Canvas, s: Float) {

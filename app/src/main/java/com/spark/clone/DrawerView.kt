@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -59,9 +60,10 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         })
         edit.hint = "Search this phone and more\u2026"
         edit.textSize = 14f
-        edit.setTextColor(C.TEXT)
+        edit.setTextColor(C.LABEL)
         edit.setHintTextColor(0xFF362F2E.toInt())
         edit.background = null
+        edit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         edit.setSingleLine()
         edit.imeOptions = EditorInfo.IME_ACTION_SEARCH
         edit.setPadding(dpi(15f), 0, dpi(8f), 0)
@@ -70,7 +72,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
             rightMargin = dpi(21f)
         })
         val pp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(52f))
-        pp.setMargins(dpi(43f), 0, dpi(43f), dpi(12f))
+        pp.setMargins(dpi(41.7f), 0, dpi(41.7f), dpi(14f))
         content.addView(pill, pp)
 
         web.textSize = 15f
@@ -149,7 +151,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     fun setInsets(top: Int, nav: Int, ime: Int) {
         val keyboard = ime > nav
         val bar = if (keyboard) 0 else nav
-        content.setPadding(0, top + dpi(20f), 0, if (keyboard) ime else 0)
+        content.setPadding(0, top + dpi(19.5f), 0, if (keyboard) ime else 0)
         grid.setPadding(dpi(8f), 0, dpi(8f), bar + dpi(8f))
         val sl = shade.layoutParams as LayoutParams
         if (sl.height != bar) {
@@ -183,7 +185,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         adapter.data = if (q.isEmpty()) all else all.filter { it.label.lowercase().contains(q) }
             .sortedBy { !it.label.lowercase().startsWith(q) }
         adapter.notifyDataSetChanged()
-        web.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+        web.visibility = if (q.isEmpty() || adapter.data.isNotEmpty()) View.GONE else View.VISIBLE
         web.text = "Search web for \u201c" + query.trim() + "\u201d"
         thumb.post { thumb.update() }
     }
@@ -218,7 +220,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         val rows = Prefs.int("drawer_rows")
         if (rows <= 0) return act.dpi(117f * Prefs.int("row_height") / 100f)
         val h = if (act.root.height > 0) act.root.height else resources.displayMetrics.heightPixels
-        val top = act.insetTop + act.dpi(20f) + (if (Prefs.bool("drawer_search")) act.dpi(64f) else 0)
+        val top = act.insetTop + act.dpi(19.5f) + (if (Prefs.bool("drawer_search")) act.dpi(66f) else 0)
         val avail = h - top - act.insetBottom - act.dpi(8f)
         return maxOf(act.dpi(64f), avail / rows)
     }
