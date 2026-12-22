@@ -14,7 +14,7 @@
 [![Repo size](https://img.shields.io/github/repo-size/BlazeFTL/FTL-Launcher?style=flat-square&color=6366F1)](https://github.com/BlazeFTL/FTL-Launcher)
 ![Min SDK](https://img.shields.io/badge/minSdk-26-3B82F6?style=flat-square)
 ![Target SDK](https://img.shields.io/badge/targetSdk-34-1D4ED8?style=flat-square)
-![Version](https://img.shields.io/badge/version-1.1.0-EF5350?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1.1-EF5350?style=flat-square)
 
 **A fast, lightweight Android launcher modeled on SparkOS 13.9 Launcher.**
 No AndroidX. No bloat. A smooth home screen that feels native.
