@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.text.Layout
@@ -88,6 +89,11 @@ class BubbleView(ctx: Context) : View(ctx) {
             field = v
             invalidate()
         }
+    var iconHidden = false
+        set(v) {
+            field = v
+            invalidate()
+        }
     private var iconBmp: Bitmap? = null
     private var styledMode = -1
     private var styledRev = -1
@@ -152,6 +158,12 @@ class BubbleView(ctx: Context) : View(ctx) {
 
     fun iconCenterY(): Float = (if (centerV) (height - iconPx) / 2 else topPad) + iconPx / 2f
 
+    fun iconRect(): Rect {
+        val l = (width - iconPx) / 2
+        val t = if (centerV) (height - iconPx) / 2 else topPad
+        return Rect(l, t, l + iconPx, t + iconPx)
+    }
+
     private fun buildLayout() {
         val w = width - context.dpi(
             when (mode) {
@@ -190,7 +202,7 @@ class BubbleView(ctx: Context) : View(ctx) {
         val top = if (centerV) (height - iconPx) / 2 else topPad
         val l = (width - iconPx) / 2
         val ic = icon
-        if (ic != null) {
+        if (ic != null && !iconHidden) {
             ic.setBounds(l, top, l + iconPx, top + iconPx)
             ic.alpha = if (isPressed) 150 else 255
             ic.draw(c)

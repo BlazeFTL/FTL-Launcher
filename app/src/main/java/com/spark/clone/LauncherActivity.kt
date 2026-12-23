@@ -75,6 +75,7 @@ class LauncherActivity : Activity() {
     }
 
     lateinit var root: Root
+    private val transition = AppTransition(this)
     lateinit var workspace: Workspace
     lateinit var hotseat: CellLayout
     lateinit var quickspace: Quickspace
@@ -552,7 +553,14 @@ class LauncherActivity : Activity() {
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setComponent(cn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            val opts = if (v != null) ActivityOptions.makeClipRevealAnimation(v, 0, 0, v.width, v.height).toBundle() else null
+            var opts: Bundle? = null
+            if (v != null) {
+                val r = if (v is BubbleView) v.iconRect() else Rect(0, 0, v.width, v.height)
+                val loc = IntArray(2)
+                v.getLocationOnScreen(loc)
+                i.sourceBounds = Rect(r).apply { offset(loc[0], loc[1]) }
+                opts = ActivityOptions.makeClipRevealAnimation(v, r.left, r.top, r.width(), r.height()).toBundle()
+            }
             startActivity(i, opts)
         } catch (e: Exception) {
             toast("App not available")
@@ -1071,7 +1079,10 @@ class LauncherActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ::root.isInitialized) root.requestUnbufferedDispatch(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ::root.isInitialized) {
+            transition.clear()
+            root.requestUnbufferedDispatch(ev)
+        }
         lastRawX = ev.rawX
         lastRawY = ev.rawY
         if (drag.active) {
@@ -1107,7 +1118,8 @@ class LauncherActivity : Activity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (drag.active) drag.cancel()
             dragLayer.dismissOverlay()
-            if (drawerProgress > 0f) closeDrawer() else workspace.goTo(0, true)
+            val returning = transition.handle(intent)
+            if (drawerProgress > 0f) closeDrawer() else if (!returning) workspace.goTo(0, true)
         }
     }
 
@@ -1236,6 +1248,7 @@ class LauncherActivity : Activity() {
             host.stopListening()
         } catch (e: Exception) {
         }
+        transition.clear()
         drawerSpring.cancel()
         setTransitionLayers(false)
         dragLayer.dismissOverlay()
