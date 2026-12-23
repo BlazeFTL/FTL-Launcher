@@ -681,6 +681,8 @@ class LauncherActivity : Activity() {
                 opts = ActivityOptions.makeClipRevealAnimation(v, r.left, r.top, r.width(), r.height()).toBundle()
             }
             startActivity(i, opts)
+            val k = "use:" + cn.flattenToString()
+            Prefs.sp.edit().putInt(k, Prefs.sp.getInt(k, 0) + 1).apply()
             transition.launched(cn)
         } catch (e: Exception) {
             toast("App not available")

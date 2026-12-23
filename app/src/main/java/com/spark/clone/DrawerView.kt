@@ -197,7 +197,8 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     private fun filter() {
         val q = query.trim().lowercase()
         adapter.data = if (q.isEmpty()) all else all.filter { it.label.lowercase().contains(q) }
-            .sortedBy { !it.label.lowercase().startsWith(q) }
+            .sortedWith(compareBy<AppInfo> { !it.label.lowercase().startsWith(q) }
+                .thenByDescending { Prefs.sp.getInt("use:" + it.cn.flattenToString(), 0) })
         adapter.notifyDataSetChanged()
         web.visibility = if (q.isEmpty() || adapter.data.isNotEmpty()) View.GONE else View.VISIBLE
         web.text = "Search web for \u201c" + query.trim() + "\u201d"
