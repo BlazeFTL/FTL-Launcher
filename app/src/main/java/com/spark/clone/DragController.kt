@@ -202,6 +202,11 @@ class DragController(private val act: LauncherActivity) {
         val shown = preview?.takeIf { p -> p.layout === cell.layout && p.x == x && p.y == y }?.moves
         val folder = shown == null && intoFolder(cell, x, y)
         val right = pushRight(cell, x)
+        if (bar == DropBar.REMOVE && it != null) dv?.let { d ->
+            dv = null
+            d.animate().scaleX(0f).scaleY(0f).alpha(0f).rotation(25f).setDuration(260)
+                .withEndAction { act.dragLayer.removeView(d) }.start()
+        }
         finish()
         when (bar) {
             DropBar.REMOVE -> if (it != null) act.removeItem(it)

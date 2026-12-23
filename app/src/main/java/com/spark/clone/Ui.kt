@@ -30,6 +30,7 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         const val GOOGLE = 12
         const val VOICE = 13
         const val SCAN = 14
+        const val CHECK = 15
         private const val G_BLUE = 0xFF4285F4.toInt()
         private const val G_RED = 0xFFEA4335.toInt()
         private const val G_YELLOW = 0xFFFBBC05.toInt()
@@ -50,6 +51,11 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         p.color = color
         p.strokeWidth = s * 0.09f
         when (kind) {
+            CHECK -> {
+                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.4f, p)
+                c.drawLine(s * 0.32f, s * 0.52f, s * 0.45f, s * 0.64f, p)
+                c.drawLine(s * 0.45f, s * 0.64f, s * 0.69f, s * 0.39f, p)
+            }
             BACK -> {
                 val ax = s * 0.28f
                 val ay = s * 0.5f

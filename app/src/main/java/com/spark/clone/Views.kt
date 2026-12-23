@@ -94,6 +94,12 @@ class BubbleView(ctx: Context) : View(ctx) {
             field = v
             invalidate()
         }
+    var checked: Boolean? = null
+        set(v) {
+            field = v
+            invalidate()
+        }
+    private val badge = Paint(Paint.ANTI_ALIAS_FLAG)
     private var iconBmp: Bitmap? = null
     private var styledMode = -1
     private var styledRev = -1
@@ -214,9 +220,26 @@ class BubbleView(ctx: Context) : View(ctx) {
             ly.draw(c)
             c.restore()
         }
-        if (dot) {
+        val on = checked
+        if (dot && on == null) {
             val r = context.dp(4.5f)
             c.drawCircle(l + iconPx - r, top + r, r, dotPaint)
+        }
+        if (on != null) {
+            val r = context.dp(10f)
+            val x = l + iconPx - r / 2
+            val y = top + r / 2
+            badge.style = Paint.Style.FILL
+            badge.color = if (on) C.RED else 0x99000000.toInt()
+            c.drawCircle(x, y, r, badge)
+            badge.style = Paint.Style.STROKE
+            badge.strokeWidth = context.dp(2f)
+            badge.color = Color.WHITE
+            c.drawCircle(x, y, r, badge)
+            if (on) {
+                c.drawLine(x - r * 0.45f, y, x - r * 0.1f, y + r * 0.35f, badge)
+                c.drawLine(x - r * 0.1f, y + r * 0.35f, x + r * 0.5f, y - r * 0.3f, badge)
+            }
         }
     }
 }

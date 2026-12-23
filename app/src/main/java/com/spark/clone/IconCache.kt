@@ -164,7 +164,7 @@ object IconCache {
                 val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
                 d.setBounds(0, 0, s, s)
                 d.draw(Canvas(out))
-                return out
+                return shaped(out, s)
             }
         }
         val raw: Drawable = try {
@@ -180,10 +180,17 @@ object IconCache {
         }
         if (p != null && p.backs.isNotEmpty()) {
             drawBacked(p, raw, lc, s, cn)
-            return layer
+            return shaped(layer, s)
         }
         drawNormal(raw, lc, s)
         return circle(layer, s)
+    }
+
+    private fun shaped(b: Bitmap, s: Int): Bitmap {
+        val a = s / 16
+        val z = s - 1 - a
+        val square = intArrayOf(b.getPixel(a, a), b.getPixel(z, a), b.getPixel(a, z), b.getPixel(z, z)).all { it ushr 24 > 200 }
+        return if (square) circle(b, s) else b
     }
 
     private fun circle(layer: Bitmap, s: Int): Bitmap {

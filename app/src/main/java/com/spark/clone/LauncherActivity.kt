@@ -72,6 +72,7 @@ class LauncherActivity : Activity() {
         const val REQ_BIND = 11
         const val REQ_CONFIG = 12
         const val REQ_AUTH = 13
+        const val REQ_UNINSTALL = 14
     }
 
     lateinit var root: Root
@@ -81,6 +82,12 @@ class LauncherActivity : Activity() {
     lateinit var quickspace: Quickspace
     lateinit var drawer: DrawerView
     lateinit var dragLayer: DragLayer
+    private var selecting = false
+    private val selected = LinkedHashSet<Item>()
+    private var selectBar: SelectBar? = null
+    private val uninstallQueue = ArrayList<ComponentName>()
+    private val uninstalling = HashSet<String>()
+    private val bursts = ArrayList<BurstView>()
     lateinit var dropBar: DropBar
     lateinit var cards: PageCards
     private var dragF = 0f
@@ -398,6 +405,7 @@ class LauncherActivity : Activity() {
         val v = BubbleView(this)
         v.tag = item
         v.style(mode)
+        v.checked = if (selecting && item.type == Item.APP && item.container < 0) item in selected else null
         if (item.type == Item.APP) {
             val cn = item.cn!!
             v.icon = BitmapDrawable(resources, IconCache.get(this, cn, false))
@@ -476,14 +484,125 @@ class LauncherActivity : Activity() {
         drawer.adapter.notifyDataSetChanged()
     }
 
+    private fun bubbles(): List<BubbleView> = (workspace.pages + hotseat).flatMap { g ->
+        (0 until g.childCount).mapNotNull { g.getChildAt(it) as? BubbleView }
+    }
+
+    private fun startSelect(item: Item) {
+        selecting = true
+        selected.clear()
+        selected.add(item)
+        val bar = SelectBar(this, ::endSelect, ::removeSelected, ::uninstallSelected)
+        selectBar = bar
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(48f), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        lp.topMargin = insetTop + dpi(38f)
+        dragLayer.addView(bar, lp)
+        updateSelectBar()
+        rebindAll()
+        animateDragMode(true)
+    }
+
+    private fun endSelect() {
+        if (!selecting) return
+        selecting = false
+        selected.clear()
+        selectBar?.let { dragLayer.removeView(it) }
+        selectBar = null
+        animateDragMode(false)
+        rebindAll()
+    }
+
+    private fun updateSelectBar() {
+        selectBar?.update(selected.size, !Prefs.bool("lock_layout"))
+    }
+
+    private fun toggleSelect(v: View, item: Item) {
+        if (v !is BubbleView || item.type != Item.APP || item.container >= 0) return
+        if (!selected.remove(item)) selected.add(item)
+        v.checked = item in selected
+        updateSelectBar()
+    }
+
+    private fun removeSelected() {
+        val gone = selected.toList()
+        if (gone.isEmpty()) return
+        selected.clear()
+        haptic()
+        for (v in bubbles()) {
+            if (gone.none { it === v.tag }) continue
+            v.pivotX = v.width / 2f
+            v.pivotY = v.iconCenterY()
+            v.animate().scaleX(0f).scaleY(0f).alpha(0f).rotation(25f).setDuration(260).start()
+        }
+        ui.postDelayed({
+            gone.forEach { removeItem(it) }
+            Model.normalize()
+            Model.save()
+            endSelect()
+        }, 280)
+    }
+
+    private fun uninstallSelected() {
+        val all = selected.mapNotNull { it.cn }.distinctBy { it.packageName }
+        if (all.isEmpty()) return
+        val ok = all.filter { isUninstallable(it) }
+        if (ok.size < all.size) toast("System apps can't be uninstalled")
+        if (ok.isEmpty()) return
+        endSelect()
+        uninstallAll(ok)
+    }
+
+    private fun playBursts() {
+        if (bursts.isEmpty()) return
+        haptic()
+        for (b in bursts) {
+            dragLayer.addView(b, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            b.start()
+        }
+        bursts.clear()
+    }
+
+    private fun queueBurst(pkg: String) {
+        if (drawerProgress > 0f) return
+        val base = IntArray(2)
+        dragLayer.getLocationOnScreen(base)
+        for (v in bubbles()) {
+            if ((v.tag as? Item)?.cn?.packageName != pkg) continue
+            val bmp = (v.icon as? BitmapDrawable)?.bitmap ?: continue
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            if (loc[0] < 0 || loc[0] >= root.width) continue
+            val r = v.iconRect()
+            bursts.add(BurstView(this, bmp, (loc[0] - base[0] + r.left).toFloat(), (loc[1] - base[1] + r.top).toFloat()))
+        }
+        if (hasWindowFocus()) playBursts()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) playBursts()
+    }
+
     private fun onItemClick(v: View, item: Item) {
+        if (selecting) {
+            toggleSelect(v, item)
+            return
+        }
         if (item.type == Item.FOLDER) openFolder(item, v) else if (item.type == Item.APP) launch(item.cn!!, v)
     }
 
     private fun onItemLong(v: View, item: Item) {
         haptic()
+        if (selecting) {
+            toggleSelect(v, item)
+            return
+        }
         val locked = Prefs.bool("lock_layout")
-        if (item.type == Item.APP) showPopup(v, appRows(item.cn!!, false))
+        if (item.type == Item.APP) {
+            var rows = appRows(item.cn!!, false)
+            if (item.container < 0) rows = rows + PopRow("Select", null, GlyphView.CHECK) { startSelect(item) }
+            showPopup(v, rows)
+        }
         if (!locked) drag.begin(v, item, null, lastRawX, lastRawY)
     }
 
@@ -575,9 +694,23 @@ class LauncherActivity : Activity() {
         }
     }
 
-    fun uninstall(cn: ComponentName) {
+    fun uninstall(cn: ComponentName) = uninstallAll(listOf(cn))
+
+    private fun uninstallAll(list: List<ComponentName>) {
+        uninstallQueue.clear()
+        uninstallQueue.addAll(list)
+        uninstallNext()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun uninstallNext() {
+        if (uninstallQueue.isEmpty()) return
+        val cn = uninstallQueue.removeAt(0)
+        uninstalling.add(cn.packageName)
         try {
-            startActivity(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", cn.packageName, null)))
+            val i = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", cn.packageName, null))
+                .putExtra(Intent.EXTRA_RETURN_RESULT, true)
+            startActivityForResult(i, REQ_UNINSTALL)
         } catch (e: Exception) {
         }
     }
@@ -949,6 +1082,7 @@ class LauncherActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            REQ_UNINSTALL -> ui.postDelayed({ uninstallNext() }, 900)
             REQ_BIND -> if (resultCode == RESULT_OK) configureWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_CONFIG -> if (resultCode == RESULT_OK) finishWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_AUTH -> {
@@ -974,6 +1108,12 @@ class LauncherActivity : Activity() {
         }
         Model.normalize()
         Model.save()
+        if (pkg != null && !added && pkg in uninstalling && Model.apps.none { it.cn.packageName == pkg }) {
+            uninstalling.remove(pkg)
+            queueBurst(pkg)
+        }
+        selected.retainAll { it in Model.items }
+        updateSelectBar()
         rebindAll()
     }
 
@@ -1107,6 +1247,10 @@ class LauncherActivity : Activity() {
             dragLayer.dismissOverlay()
             return
         }
+        if (selecting) {
+            endSelect()
+            return
+        }
         if (drawerProgress > 0f) {
             closeDrawer()
             return
@@ -1119,6 +1263,7 @@ class LauncherActivity : Activity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (drag.active) drag.cancel()
             dragLayer.dismissOverlay()
+            endSelect()
             val returning = transition.handle(intent) || transition.returning
             if (drawerProgress > 0f) closeDrawer() else if (!returning) workspace.goTo(0, true)
         }
@@ -1283,7 +1428,7 @@ class LauncherActivity : Activity() {
         private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop * 0.75f
         private val maxFling = ViewConfiguration.get(this@LauncherActivity).scaledMaximumFlingVelocity.toFloat()
 
-        private fun canSwipe(): Boolean = !drag.active && dragLayer.overlay == null
+        private fun canSwipe(): Boolean = !selecting && !drag.active && dragLayer.overlay == null
 
         private fun beginSwipe(p: Float, y: Float) {
             swiping = true
