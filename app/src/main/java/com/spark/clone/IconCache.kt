@@ -13,6 +13,8 @@ import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -104,6 +106,10 @@ class IconPack(val pkg: String, val res: Resources) {
 }
 
 object IconCache {
+    private const val FIRST_SCREEN = 64
+    private val main = Handler(Looper.getMainLooper())
+    private val scratch = ThreadLocal<Bitmap>()
+    private var state = ""
     private val caches = ConcurrentHashMap<Int, ConcurrentHashMap<ComponentName, Bitmap>>()
     private val exec: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile
@@ -118,12 +124,24 @@ object IconCache {
 
     fun refresh(ctx: Context) {
         val n = Prefs.str("icon_pack")
+        val now = "$n ${size(ctx)} ${Prefs.bool("themed_icons")} ${Prefs.bool("themed_drawer")} ${Prefs.bool("force_mono")}"
+        if (now == state) return
+        state = now
         if (n != packName) {
             packName = n
             pack = if (n.isEmpty()) null else IconPack.load(ctx, n)
-            gen++
-            caches.clear()
         }
+        clear()
+    }
+
+    fun remove(ctx: Context, pkg: String) {
+        if (pkg == packName) {
+            pack = IconPack.load(ctx, pkg)
+            clear()
+            return
+        }
+        gen++
+        for (m in caches.values) m.keys.removeAll { it.packageName == pkg }
     }
 
     fun clear() {
@@ -131,15 +149,17 @@ object IconCache {
         caches.clear()
     }
 
-    fun warm(ctx: Context, list: List<ComponentName>) {
+    fun warm(ctx: Context, list: List<ComponentName>, ready: Runnable) {
         val app = ctx.applicationContext
         exec.execute {
-            for (cn in list) {
+            for ((i, cn) in list.withIndex()) {
+                if (i == FIRST_SCREEN) main.post(ready)
                 try {
                     get(app, cn, true)
                 } catch (e: Throwable) {
                 }
             }
+            if (list.size <= FIRST_SCREEN) main.post(ready)
         }
     }
 
@@ -172,18 +192,24 @@ object IconCache {
         } catch (e: Exception) {
             ctx.packageManager.defaultActivityIcon
         }
-        val layer = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        if (!themed && p != null && p.backs.isNotEmpty()) {
+            val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            drawBacked(p, raw, Canvas(out), s, cn)
+            return shaped(out, s)
+        }
+        val layer = scratchLayer(s)
         val lc = Canvas(layer)
-        if (themed) {
-            drawThemed(raw, lc, s)
-            return circle(layer, s)
-        }
-        if (p != null && p.backs.isNotEmpty()) {
-            drawBacked(p, raw, lc, s, cn)
-            return shaped(layer, s)
-        }
-        drawNormal(raw, lc, s)
+        if (themed) drawThemed(raw, lc, s) else drawNormal(raw, lc, s)
         return circle(layer, s)
+    }
+
+    private fun scratchLayer(s: Int): Bitmap {
+        val b = scratch.get()
+        if (b != null && b.width == s) {
+            b.eraseColor(0)
+            return b
+        }
+        return Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888).also { scratch.set(it) }
     }
 
     private fun shaped(b: Bitmap, s: Int): Bitmap {
@@ -279,9 +305,8 @@ object IconCache {
             val na = (a * k).toInt().coerceIn(0, 255)
             px[i] = (na shl 24) or rgb
         }
-        val o = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        o.setPixels(px, 0, w, 0, 0, w, h)
-        return o
+        b.setPixels(px, 0, w, 0, 0, w, h)
+        return b
     }
 
     private fun lum(c: Int): Float =

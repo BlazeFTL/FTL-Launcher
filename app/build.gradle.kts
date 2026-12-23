@@ -8,7 +8,7 @@ plugins {
 val versionProps = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
-val optimize = providers.gradleProperty("optimize").orNull.equals("true", ignoreCase = true)
+val optimize = !providers.gradleProperty("optimize").orNull.equals("false", ignoreCase = true)
 
 android {
     namespace = "com.spark.clone"

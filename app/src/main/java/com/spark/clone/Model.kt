@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Process
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.stream.Collectors
 import kotlin.math.abs
 
 const val WORKSPACE = -100L
@@ -62,6 +63,7 @@ object Model {
     val apps = ArrayList<AppInfo>()
     val items = ArrayList<Item>()
     private var nextId = 1L
+    private val byLabel = Comparator<AppInfo> { a, b -> a.label.compareTo(b.label, true) }
 
     fun init(ctx: Context) {
         loadApps(ctx)
@@ -72,10 +74,19 @@ object Model {
 
     fun loadApps(ctx: Context) {
         val la = ctx.getSystemService(LauncherApps::class.java)
-        val list = la.getActivityList(null, Process.myUserHandle())
+        val loaded = la.getActivityList(null, Process.myUserHandle()).parallelStream()
+            .map { AppInfo(it.componentName, it.label.toString()) }
+            .collect(Collectors.toList())
         apps.clear()
-        for (i in list) apps.add(AppInfo(i.componentName, i.label.toString()))
-        apps.sortWith { a, b -> a.label.compareTo(b.label, true) }
+        apps.addAll(loaded)
+        apps.sortWith(byLabel)
+    }
+
+    fun updatePackage(ctx: Context, pkg: String) {
+        val la = ctx.getSystemService(LauncherApps::class.java)
+        apps.removeAll { it.cn.packageName == pkg }
+        for (i in la.getActivityList(pkg, Process.myUserHandle())) apps.add(AppInfo(i.componentName, i.label.toString()))
+        apps.sortWith(byLabel)
     }
 
     fun label(cn: ComponentName): String = apps.firstOrNull { it.cn == cn }?.label
@@ -112,10 +123,13 @@ object Model {
         save()
     }
 
-    fun save() {
+    fun save(): Boolean {
         val a = JSONArray()
         for (i in items) a.put(i.toJson())
-        Prefs.sp.edit().putString("layout", a.toString()).apply()
+        val s = a.toString()
+        if (s == Prefs.sp.getString("layout", null)) return false
+        Prefs.sp.edit().putString("layout", s).apply()
+        return true
     }
 
     private fun defaultLayout(ctx: Context) {

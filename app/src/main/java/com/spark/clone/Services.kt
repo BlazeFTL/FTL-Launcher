@@ -1,6 +1,7 @@
 package com.spark.clone
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -37,7 +38,7 @@ class NotifService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
-        refresh()
+        refresh(true)
     }
 
     override fun onListenerDisconnected() {
@@ -47,19 +48,25 @@ class NotifService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        refresh()
+        val known = sbn.packageName in packages
+        if (known == sbn.isOngoing) refresh(isMedia(sbn))
+        else if (isMedia(sbn)) onChange?.invoke()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        refresh()
+        refresh(isMedia(sbn))
     }
 
-    private fun refresh() {
-        packages = try {
+    private fun isMedia(sbn: StatusBarNotification): Boolean = sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+
+    private fun refresh(force: Boolean) {
+        val next: Set<String> = try {
             activeNotifications.filter { !it.isOngoing }.map { it.packageName }.toSet()
         } catch (e: Exception) {
             emptySet()
         }
+        if (!force && next == packages) return
+        packages = next
         onChange?.invoke()
     }
 }

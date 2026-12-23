@@ -19,7 +19,7 @@ on:
       optimize:
         description: Shrink APK (R8, resource shrinking, image optimization)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
     env:
       RELEASE: ${{ inputs.release == true }}
       BUMP: ${{ inputs.bump == true }}
-      OPTIMIZE: ${{ inputs.optimize == true }}
+      OPTIMIZE: ${{ github.event_name != 'workflow_dispatch' || inputs.optimize == true }}
     steps:
       - uses: actions/checkout@v6
         with:

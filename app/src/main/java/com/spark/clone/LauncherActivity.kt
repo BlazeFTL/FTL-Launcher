@@ -12,6 +12,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -135,6 +136,10 @@ class LauncherActivity : Activity() {
     }
     private var lastShake = 0L
     private var askedLock = false
+    private var isFront = false
+    private var trimmed = false
+    private var torchWatched = false
+    private var uninstallPkg = ""
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -151,11 +156,11 @@ class LauncherActivity : Activity() {
     }
 
     private val pkgCb = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
-        override fun onPackageAdded(packageName: String, user: UserHandle) = pkgChanged(packageName, true)
-        override fun onPackageChanged(packageName: String, user: UserHandle) = pkgChanged(packageName, false)
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false, false)
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(null, false, false)
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName))
+        override fun onPackageAdded(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName), added = true)
+        override fun onPackageChanged(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName))
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(user, packageNames.toSet(), prune = false)
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(user, packageNames.toSet(), prune = false)
     }
 
     private val shake = object : SensorEventListener {
@@ -192,12 +197,10 @@ class LauncherActivity : Activity() {
         buildUi()
         getSystemService(LauncherApps::class.java).registerCallback(pkgCb, ui)
         NotifService.onChange = {
-            quickspace.refresh()
-            refreshDots()
-        }
-        try {
-            getSystemService(CameraManager::class.java).registerTorchCallback(torchCb, ui)
-        } catch (e: Exception) {
+            if (isFront) {
+                quickspace.refresh()
+                refreshDots()
+            }
         }
         seenRev = Prefs.rev
     }
@@ -339,7 +342,6 @@ class LauncherActivity : Activity() {
 
     private fun applyPrefs() {
         IconCache.refresh(this)
-        IconCache.clear()
         window.edgeToEdge(false, !Prefs.bool("status_bar"))
         requestedOrientation = if (Prefs.bool("rotation")) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         scrim.visibility = if (Prefs.bool("status_shadow")) View.VISIBLE else View.GONE
@@ -472,16 +474,18 @@ class LauncherActivity : Activity() {
     fun refreshDots() {
         fun upd(g: ViewGroup) {
             for (i in 0 until g.childCount) {
-                val v = g.getChildAt(i)
-                if (v is BubbleView) {
-                    val cn = (v.tag as? Item)?.cn
-                    v.dot = cn != null && hasDot(cn)
+                val v = g.getChildAt(i) as? BubbleView ?: continue
+                val cn = when (val t = v.tag) {
+                    is Item -> t.cn
+                    is AppInfo -> t.cn
+                    else -> null
                 }
+                v.dot = cn != null && hasDot(cn)
             }
         }
         for (p in workspace.pages) upd(p)
         upd(hotseat)
-        drawer.adapter.notifyDataSetChanged()
+        upd(drawer.grid)
     }
 
     private fun bubbles(): List<BubbleView> = (workspace.pages + hotseat).flatMap { g ->
@@ -709,6 +713,7 @@ class LauncherActivity : Activity() {
         if (uninstallQueue.isEmpty()) return
         val cn = uninstallQueue.removeAt(0)
         uninstalling.add(cn.packageName)
+        uninstallPkg = cn.packageName
         try {
             val i = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", cn.packageName, null))
                 .putExtra(Intent.EXTRA_RETURN_RESULT, true)
@@ -763,7 +768,7 @@ class LauncherActivity : Activity() {
         }
         if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null, GlyphView.TRASH) { uninstall(cn) })
         val pkg = cn.packageName
-        if (!Prefs.bool("lock_layout") && awm.installedProviders.any { it.provider.packageName == pkg }) {
+        if (!Prefs.bool("lock_layout") && awm.getInstalledProvidersForPackage(pkg, Process.myUserHandle()).isNotEmpty()) {
             rows.add(PopRow("Widgets", null, GlyphView.WIDGETS) { pickWidget(pkg) })
         }
         if (pkg != packageName) rows.add(PopRow("Kill", null, GlyphView.CLOSE) { killApp(cn) })
@@ -1014,7 +1019,8 @@ class LauncherActivity : Activity() {
 
     private fun pickWidget(pkg: String? = null) {
         val pm = packageManager
-        val list = awm.installedProviders.filter { pkg == null || it.provider.packageName == pkg }.sortedBy { it.loadLabel(pm).lowercase() }
+        val found = if (pkg == null) awm.installedProviders else awm.getInstalledProvidersForPackage(pkg, Process.myUserHandle())
+        val list = found.sortedBy { it.loadLabel(pm).lowercase() }
         if (list.isEmpty()) {
             toast("No widgets")
             return
@@ -1084,7 +1090,13 @@ class LauncherActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
-            REQ_UNINSTALL -> ui.postDelayed({ uninstallNext() }, 900)
+            REQ_UNINSTALL -> {
+                val p = uninstallPkg
+                if (resultCode == RESULT_OK && p in uninstalling &&
+                    getSystemService(LauncherApps::class.java).getActivityList(p, Process.myUserHandle()).isEmpty()
+                ) pkgChanged(Process.myUserHandle(), setOf(p))
+                ui.postDelayed({ uninstallNext() }, 900)
+            }
             REQ_BIND -> if (resultCode == RESULT_OK) configureWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_CONFIG -> if (resultCode == RESULT_OK) finishWidget(pendingWidget) else host.deleteAppWidgetId(pendingWidget)
             REQ_AUTH -> {
@@ -1095,29 +1107,44 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun pkgChanged(pkg: String?, added: Boolean, prune: Boolean = true) {
-        IconCache.clear()
-        val before = Model.apps.map { it.cn }.toSet()
-        Model.loadApps(this)
-        if (added && pkg != null && Prefs.bool("add_new_icons")) {
-            for (a in Model.apps) {
-                if (a.cn.packageName == pkg && a.cn !in before && Model.items.none { it.cn == a.cn }) Model.addApp(a.cn)
+    private fun pkgChanged(user: UserHandle, pkgs: Set<String>, added: Boolean = false, prune: Boolean = true) {
+        if (user != Process.myUserHandle()) return
+        for (pkg in pkgs) {
+            val old = Model.apps.filter { it.cn.packageName == pkg }.map { it.cn }
+            IconCache.remove(this, pkg)
+            Model.updatePackage(this, pkg)
+            if (added && Prefs.bool("add_new_icons")) {
+                for (a in Model.apps) {
+                    if (a.cn.packageName == pkg && a.cn !in old && Model.items.none { it.cn == a.cn }) Model.addApp(a.cn)
+                }
             }
         }
         if (prune) {
-            val valid = Model.apps.map { it.cn }.toSet()
-            Model.removeApps { it.type == Item.APP && (it.cn == null || it.cn !in valid) }
+            val valid = Model.apps.mapTo(HashSet()) { it.cn }
+            Model.removeApps { it.type == Item.APP && it.cn?.packageName in pkgs && it.cn !in valid }
         }
         Model.normalize()
-        Model.save()
-        if (pkg != null && !added && pkg in uninstalling && Model.apps.none { it.cn.packageName == pkg }) {
-            uninstalling.remove(pkg)
-            queueBurst(pkg)
+        val changed = Model.save()
+        if (prune && !added) {
+            for (pkg in pkgs) {
+                if (pkg in uninstalling && Model.apps.none { it.cn.packageName == pkg }) {
+                    uninstalling.remove(pkg)
+                    queueBurst(pkg)
+                }
+            }
         }
         selected.retainAll { it in Model.items }
         updateSelectBar()
-        rebindAll()
+        if (changed || homeShows(pkgs)) rebindAll() else drawer.reload()
     }
+
+    private fun homeShows(pkgs: Set<String>): Boolean =
+        Model.items.any { it.cn?.packageName in pkgs } || workspace.pages.any { p ->
+            (0 until p.childCount).any { i ->
+                val v = p.getChildAt(i)
+                v is TextView || (v as? AppWidgetHostView)?.appWidgetInfo?.provider?.packageName in pkgs
+            }
+        }
 
     fun onWorkspaceScroll(sx: Int, w: Int, n: Int) {
         if (w <= 0 || !::dots.isInitialized || !::quickspace.isInitialized || !::root.isInitialized || !::cards.isInitialized) return
@@ -1357,8 +1384,28 @@ class LauncherActivity : Activity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) return
+        IconCache.clear()
+        trimmed = true
+    }
+
+    private fun watchTorch() {
+        if (torchWatched || Prefs.int("shake_action") != 1) return
+        torchWatched = true
+        try {
+            getSystemService(CameraManager::class.java).registerTorchCallback(torchCb, ui)
+        } catch (e: Exception) {
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        if (trimmed) {
+            trimmed = false
+            drawer.warm()
+        }
         try {
             host.startListening()
         } catch (e: Exception) {
@@ -1367,12 +1414,14 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isFront = true
         setMaxRefreshRate(Prefs.bool("max_refresh"))
         lastWpX = -1f
         if (seenRev != Prefs.rev) {
             seenRev = Prefs.rev
             applyPrefs()
         }
+        watchTorch()
         if (Prefs.int("shake_action") != 0 || Prefs.bool("shake_reorganize")) {
             val sm = getSystemService(SensorManager::class.java)
             val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -1386,6 +1435,7 @@ class LauncherActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        isFront = false
         ui.removeCallbacks(tick)
         getSystemService(SensorManager::class.java).unregisterListener(shake)
         if (drag.active) drag.cancel()

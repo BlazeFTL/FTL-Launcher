@@ -47,7 +47,7 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
 
     init {
         isClickable = true
-        visibility = View.INVISIBLE
+        visibility = View.GONE
         addView(bg, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         content.orientation = LinearLayout.VERTICAL
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -190,8 +190,14 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         } else {
             Model.visibleApps()
         }
-        IconCache.warm(act, all.map { it.cn })
+        warm()
         filter()
+    }
+
+    fun warm() {
+        IconCache.warm(act, all.map { it.cn }) {
+            if (visibility == View.GONE) visibility = View.INVISIBLE
+        }
     }
 
     private fun filter() {
