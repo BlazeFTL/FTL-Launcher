@@ -562,6 +562,7 @@ class LauncherActivity : Activity() {
                 opts = ActivityOptions.makeClipRevealAnimation(v, r.left, r.top, r.width(), r.height()).toBundle()
             }
             startActivity(i, opts)
+            transition.launched(cn)
         } catch (e: Exception) {
             toast("App not available")
         }
@@ -1118,7 +1119,7 @@ class LauncherActivity : Activity() {
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (drag.active) drag.cancel()
             dragLayer.dismissOverlay()
-            val returning = transition.handle(intent)
+            val returning = transition.handle(intent) || transition.returning
             if (drawerProgress > 0f) closeDrawer() else if (!returning) workspace.goTo(0, true)
         }
     }
@@ -1233,6 +1234,7 @@ class LauncherActivity : Activity() {
         ui.removeCallbacks(tick)
         ui.post(tick)
         refreshDots()
+        transition.resumed()
     }
 
     override fun onPause() {
@@ -1248,7 +1250,7 @@ class LauncherActivity : Activity() {
             host.stopListening()
         } catch (e: Exception) {
         }
-        transition.clear()
+        transition.stopped()
         drawerSpring.cancel()
         setTransitionLayers(false)
         dragLayer.dismissOverlay()
