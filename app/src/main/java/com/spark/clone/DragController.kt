@@ -155,6 +155,7 @@ class DragController(private val act: LauncherActivity) {
         v.draw(Canvas(bmp))
         val iv = ImageView(act)
         iv.setImageBitmap(bmp)
+        iv.elevation = act.dp(20f)
         act.dragLayer.addView(iv, FrameLayout.LayoutParams(bmp.width, bmp.height))
         iv.translationX = rx - offX - dlx
         iv.translationY = ry - offY - dly

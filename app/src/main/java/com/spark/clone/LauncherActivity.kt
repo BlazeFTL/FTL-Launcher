@@ -856,6 +856,7 @@ class LauncherActivity : Activity() {
         fun add(v: View) {
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
             if (card.childCount > 0) lp.topMargin = dpi(2f)
+            v.elevation = dp(3f)
             card.addView(v, lp)
         }
         fun click(r: PopRow) = View.OnClickListener {
@@ -942,6 +943,9 @@ class LauncherActivity : Activity() {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         var pivot = pw / 2f
+        card.clipChildren = false
+        box.clipChildren = false
+        box.elevation = dp(16f)
         if (anchor != null) {
             val aw = dpi(22f)
             val ax = minOf(maxOf(cx - x, dpi(30f)), pw - dpi(30f))
