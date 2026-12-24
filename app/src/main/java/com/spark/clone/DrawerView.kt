@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.Normalizer
 
 class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
     private val bg = View(act)
@@ -200,11 +201,20 @@ class DrawerView(private val act: LauncherActivity) : FrameLayout(act) {
         }
     }
 
+    private fun key(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFKD)
+        .filterNot { it.isWhitespace() || it.category == CharCategory.FORMAT || it in '\u0300'..'\u036F' }
+        .toString()
+        .lowercase()
+
     private fun filter() {
-        val q = query.trim().lowercase()
-        adapter.data = if (q.isEmpty()) all else all.filter { it.label.lowercase().contains(q) }
-            .sortedWith(compareBy<AppInfo> { !it.label.lowercase().startsWith(q) }
-                .thenByDescending { Prefs.sp.getInt("use:" + it.cn.flattenToString(), 0) })
+        val q = key(query)
+        adapter.data = if (q.isEmpty()) all else {
+            val src = if (hiddenMode) all else Model.visibleApps()
+            src.filter { q in key(it.label) }
+                .ifEmpty { src.filter { q.length > 2 && q in it.cn.packageName.lowercase() } }
+                .sortedWith(compareBy<AppInfo> { !key(it.label).startsWith(q) }
+                    .thenByDescending { Prefs.sp.getInt("use:" + it.cn.flattenToString(), 0) })
+        }
         adapter.notifyDataSetChanged()
         web.visibility = if (q.isEmpty() || adapter.data.isNotEmpty()) View.GONE else View.VISIBLE
         web.text = "Search web for \u201c" + query.trim() + "\u201d"

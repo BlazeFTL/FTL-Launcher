@@ -156,7 +156,14 @@ class LauncherActivity : Activity() {
     }
 
     private val pkgCb = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName))
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            if (user == Process.myUserHandle()) {
+                val h = Prefs.strSet("hidden")
+                val keep = h.filterNot { it.startsWith("$packageName/") }.toSet()
+                if (keep.size != h.size) Prefs.putStrSet("hidden", keep)
+            }
+            pkgChanged(user, setOf(packageName))
+        }
         override fun onPackageAdded(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName), added = true)
         override fun onPackageChanged(packageName: String, user: UserHandle) = pkgChanged(user, setOf(packageName))
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = pkgChanged(user, packageNames.toSet(), prune = false)
@@ -814,8 +821,15 @@ class LauncherActivity : Activity() {
         }
         if (item == null) {
             rows.add(PopRow("Hide app", null, GlyphView.HIDE, 0) {
-                Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
-                drawer.reload()
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Hide " + Model.label(cn) + "?")
+                    .setMessage("Unhide in Settings > Hidden & Protected apps.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Hide") { _, _ ->
+                        Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
+                        drawer.reload()
+                    }
+                    .show()
             })
         } else if (!locked) {
             rows.add(PopRow("Remove", null, GlyphView.CLOSE, 0) {
