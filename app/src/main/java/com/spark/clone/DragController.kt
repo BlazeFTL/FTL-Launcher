@@ -8,8 +8,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -116,6 +118,20 @@ class DragController(private val act: LauncherActivity) {
     private var py = 0f
     private val reorderRun = Runnable { showReorder() }
     private var edgeDir = 0
+    private var grid: GridLayout? = null
+    private var card: View? = null
+    private var order = ArrayList<View>()
+    private var slots = emptyList<IntArray>()
+    private var scrollDir = 0
+    private val folderScroll = object : Runnable {
+        override fun run() {
+            val sc = grid?.parent as? ScrollView ?: return
+            if (!active || scrollDir == 0) return
+            sc.scrollBy(0, scrollDir * act.dpi(6f))
+            folderHover()
+            act.root.postDelayed(this, 16)
+        }
+    }
     private val slop = ViewConfiguration.get(act).scaledTouchSlop
     private val edgeRun = object : Runnable {
         override fun run() {
@@ -133,6 +149,13 @@ class DragController(private val act: LauncherActivity) {
         this.item = item
         this.app = app
         src = v
+        val g = v.parent as? GridLayout
+        if (item != null && item.container > 0 && g != null) {
+            grid = g
+            card = act.dragLayer.overlay
+            order = ArrayList((0 until g.childCount).map { g.getChildAt(it) })
+            slots = order.map { intArrayOf(it.left, it.top) }
+        }
         startX = rx
         startY = ry
         val loc = IntArray(2)
@@ -171,13 +194,20 @@ class DragController(private val act: LauncherActivity) {
         if (!started) {
             if (hypot(rx - startX, ry - startY) < slop) return
             started = true
-            act.onDragStart()
+            if (grid != null) act.dragLayer.dismissPopup() else act.onDragStart()
         }
         dv?.translationX = rx - offX - dlx
         dv?.translationY = ry - offY - dly
-        act.dropBar.hover(rx, ry)
         px = rx - offX + ax
         py = ry - offY + ay
+        if (grid != null) {
+            if (insideFolder()) {
+                folderMove()
+                return
+            }
+            leaveFolder()
+        }
+        act.dropBar.hover(rx, ry)
         val cell = cellAt(px, py)
         if (act.dropBar.hit(rx, ry) >= 0) clearTarget() else target(cell)
         val w = act.root.width
@@ -196,6 +226,13 @@ class DragController(private val act: LauncherActivity) {
         }
         px = rx - offX + ax
         py = ry - offY + ay
+        if (grid != null) {
+            if (insideFolder()) {
+                dropInFolder()
+                return
+            }
+            leaveFolder()
+        }
         val bar = act.dropBar.hit(rx, ry)
         val cell = cellAt(px, py)
         val it = item
@@ -235,14 +272,104 @@ class DragController(private val act: LauncherActivity) {
     fun cancel() {
         val s = src
         val wasStarted = started
+        val inFolder = grid != null
+        if (inFolder) order.forEach { it.animate().translationX(0f).translationY(0f).setDuration(150).start() }
         finish()
         if (s != null && s.parent != null) s.visibility = View.VISIBLE
-        if (wasStarted) act.afterDrag()
+        if (wasStarted && !inFolder) act.afterDrag()
+    }
+
+    private fun insideFolder(): Boolean {
+        val c = card ?: return false
+        val loc = IntArray(2)
+        c.getLocationOnScreen(loc)
+        val m = act.dp(6f)
+        return px >= loc[0] - m && px <= loc[0] + c.width + m && py >= loc[1] - m && py <= loc[1] + c.height + m
+    }
+
+    private fun folderHover() {
+        val g = grid ?: return
+        val s = src ?: return
+        val loc = IntArray(2)
+        g.getLocationOnScreen(loc)
+        val cols = g.columnCount
+        val col = ((px - loc[0]) / s.width).toInt().coerceIn(0, cols - 1)
+        val row = ((py - loc[1]) / s.height).toInt().coerceAtLeast(0)
+        val to = (row * cols + col).coerceIn(0, order.size - 1)
+        if (order.indexOf(s) == to) return
+        order.remove(s)
+        order.add(to, s)
+        for ((i, v) in order.withIndex()) {
+            if (v === s) continue
+            v.animate().translationX((slots[i][0] - v.left).toFloat()).translationY((slots[i][1] - v.top).toFloat())
+                .setDuration(200).setInterpolator(Ease.MOVE).start()
+        }
+    }
+
+    private fun folderMove() {
+        folderHover()
+        val sc = grid?.parent as? ScrollView ?: return
+        val loc = IntArray(2)
+        sc.getLocationOnScreen(loc)
+        val edge = (src?.height ?: 0) * 0.5f
+        val dir = if (py < loc[1] + edge) -1 else if (py > loc[1] + sc.height - edge) 1 else 0
+        if (dir == scrollDir) return
+        act.root.removeCallbacks(folderScroll)
+        scrollDir = dir
+        if (dir != 0) act.root.postDelayed(folderScroll, 300)
+    }
+
+    private fun leaveFolder() {
+        act.root.removeCallbacks(folderScroll)
+        scrollDir = 0
+        grid = null
+        card = null
+        act.onDragStart()
+    }
+
+    private fun dropInFolder() {
+        val g = grid ?: return
+        val s = src ?: return
+        val folderId = item?.container ?: return
+        val ghost = dv ?: return
+        folderHover()
+        val slot = slots[order.indexOf(s)]
+        val loc = IntArray(2)
+        g.getLocationOnScreen(loc)
+        val x = loc[0] + slot[0] - dlx
+        val y = loc[1] + slot[1] - dly
+        g.removeAllViews()
+        for ((i, v) in order.withIndex()) {
+            (v.tag as Item).x = i
+            v.animate().cancel()
+            v.translationX = 0f
+            v.translationY = 0f
+            val old = v.layoutParams
+            g.addView(v, GridLayout.LayoutParams().apply {
+                width = old.width
+                height = old.height
+            })
+        }
+        Model.save()
+        dv = null
+        finish()
+        act.refreshFolder(folderId)
+        ghost.animate().translationX(x).translationY(y).scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(Ease.MOVE)
+            .withEndAction {
+                s.visibility = View.VISIBLE
+                act.dragLayer.removeView(ghost)
+            }.start()
     }
 
     private fun finish() {
         act.root.removeCallbacks(edgeRun)
+        act.root.removeCallbacks(folderScroll)
         edgeDir = 0
+        scrollDir = 0
+        grid = null
+        card = null
+        order = ArrayList()
+        slots = emptyList()
         clearTarget()
         dv?.let { act.dragLayer.removeView(it) }
         dv = null

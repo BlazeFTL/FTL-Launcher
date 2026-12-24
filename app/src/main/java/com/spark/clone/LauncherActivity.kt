@@ -475,6 +475,15 @@ class LauncherActivity : Activity() {
         return FolderDrawable(bmps)
     }
 
+    fun refreshFolder(id: Long) {
+        for (v in bubbles()) {
+            val f = v.tag as? Item ?: continue
+            if (f.id != id) continue
+            v.icon = folderDrawable(f)
+            v.invalidate()
+        }
+    }
+
     private fun widgetView(item: Item): View {
         val info = awm.getAppWidgetInfo(item.widgetId)
         if (info == null) {
