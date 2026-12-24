@@ -1095,10 +1095,10 @@ class LauncherActivity : Activity() {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             root.requestFocus()
         }) {
-            card.animate().scaleX(0.2f).scaleY(0.2f).alpha(0f).setDuration(200).setInterpolator(Ease.EXIT).withLayer()
+            card.animate().scaleX(0.2f).scaleY(0.2f).alpha(0f).setDuration(130).setInterpolator(Ease.MOVE).withLayer()
                 .withEndAction { dragLayer.removeView(card) }.start()
         }
-        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(300).setInterpolator(Ease.ENTER).withLayer().start()
+        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180).setInterpolator(Ease.ENTER).withLayer().start()
     }
 
     private fun liftFolder() {

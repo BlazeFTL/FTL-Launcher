@@ -179,7 +179,7 @@ class AppTransition(private val act: LauncherActivity) {
         frame(0f)
         act.root.overlay.add(d)
         flight = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 280
+            duration = 180
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { frame(it.animatedValue as Float) }
             addListener(object : AnimatorListenerAdapter() {
