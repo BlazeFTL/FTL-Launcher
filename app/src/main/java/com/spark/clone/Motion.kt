@@ -1,11 +1,18 @@
 package com.spark.clone
 
 import android.view.Choreographer
+import android.view.animation.PathInterpolator
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+object Ease {
+    val ENTER = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+    val EXIT = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+    val MOVE = PathInterpolator(0.2f, 0f, 0f, 1f)
+}
 
 class Spring(private val onUpdate: (Float) -> Unit, private val onEnd: () -> Unit) : Choreographer.FrameCallback {
     var running = false

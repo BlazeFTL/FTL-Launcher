@@ -84,7 +84,10 @@ class AppTransition(private val act: LauncherActivity) {
             act.root.overlay.remove(it)
             it.alpha = 255
             flyer = null
-            home().forEach { v -> v.alpha = 1f }
+            home().forEach { v ->
+                v.alpha = 1f
+                v.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
         }
         hidden?.iconHidden = false
         hidden = null
@@ -172,6 +175,7 @@ class AppTransition(private val act: LauncherActivity) {
         view.iconHidden = true
         hidden = view
         flyer = d
+        home().forEach { it.setLayerType(View.LAYER_TYPE_HARDWARE, null) }
         frame(0f)
         act.root.overlay.add(d)
         flight = ValueAnimator.ofFloat(0f, 1f).apply {

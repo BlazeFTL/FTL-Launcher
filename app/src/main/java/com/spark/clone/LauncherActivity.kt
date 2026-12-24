@@ -66,7 +66,7 @@ import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.ceil
 
-class PopRow(val label: String, val icon: Drawable?, val glyph: Int = -1, val action: () -> Unit)
+class PopRow(val label: String, val icon: Drawable?, val glyph: Int = -1, val group: Int = 1, val action: () -> Unit)
 
 class LauncherActivity : Activity() {
     companion object {
@@ -353,12 +353,16 @@ class LauncherActivity : Activity() {
     }
 
     fun rebindAll() {
+        rebindHome()
+        drawer.reload()
+    }
+
+    fun rebindHome() {
         workspace.bind()
         hotseat.removeAllViews()
         for (item in Model.items) {
             if (item.container == HOTSEAT && item !== drag.item) hotseat.addView(createView(item, BubbleView.HOT))
         }
-        drawer.reload()
     }
 
     fun afterDrag() {
@@ -367,7 +371,48 @@ class LauncherActivity : Activity() {
         Model.save()
         dropBar.hide()
         animateDragMode(false)
-        rebindAll()
+        rebindHome()
+    }
+
+    fun settle(d: View, item: Item, iconY: Float) {
+        root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                val inFolder = item.container > 0
+                val target = (workspace.pages + hotseat)
+                    .flatMap { g -> (0 until g.childCount).map { g.getChildAt(it) } }
+                    .firstOrNull { v ->
+                        val t = v.tag as? Item
+                        t != null && (t === item || (inFolder && t.id == item.container))
+                    }
+                if (target == null) {
+                    dragLayer.removeView(d)
+                    return true
+                }
+                var x = 0f
+                var y = 0f
+                var n: View = target
+                while (n !== root) {
+                    val p = n.parent as View
+                    x += n.left - p.scrollX
+                    y += n.top - p.scrollY
+                    n = p
+                }
+                val cy = if (target is BubbleView) target.iconCenterY() else target.height / 2f
+                val s = if (inFolder) 0.3f else 1f
+                if (!inFolder) target.visibility = View.INVISIBLE
+                d.animate()
+                    .translationX(x + target.width / 2f - d.width / 2f)
+                    .translationY(y + cy - iconY)
+                    .scaleX(s).scaleY(s).alpha(if (inFolder) 0f else 1f)
+                    .setDuration(240).setInterpolator(Ease.MOVE).withLayer()
+                    .withEndAction {
+                        target.visibility = View.VISIBLE
+                        dragLayer.removeView(d)
+                    }.start()
+                return true
+            }
+        })
     }
 
     private fun animateDragMode(on: Boolean) {
@@ -502,7 +547,7 @@ class LauncherActivity : Activity() {
         lp.topMargin = insetTop + dpi(38f)
         dragLayer.addView(bar, lp)
         updateSelectBar()
-        rebindAll()
+        rebindHome()
         animateDragMode(true)
     }
 
@@ -513,7 +558,7 @@ class LauncherActivity : Activity() {
         selectBar?.let { dragLayer.removeView(it) }
         selectBar = null
         animateDragMode(false)
-        rebindAll()
+        rebindHome()
     }
 
     private fun updateSelectBar() {
@@ -603,7 +648,7 @@ class LauncherActivity : Activity() {
         }
         val locked = Prefs.bool("lock_layout")
         if (item.type == Item.APP) {
-            var rows = appRows(item.cn!!, false)
+            var rows = appRows(item.cn!!, item)
             if (item.container < 0) rows = rows + PopRow("Select", null, GlyphView.CHECK) { startSelect(item) }
             showPopup(v, rows)
         }
@@ -612,7 +657,7 @@ class LauncherActivity : Activity() {
 
     fun onDrawerLong(v: View, app: AppInfo) {
         haptic()
-        showPopup(v, appRows(app.cn, true))
+        showPopup(v, appRows(app.cn, null))
         if (!Prefs.bool("lock_layout")) drag.begin(v, null, app, lastRawX, lastRawY)
     }
 
@@ -743,8 +788,38 @@ class LauncherActivity : Activity() {
         emptyList()
     }
 
-    private fun appRows(cn: ComponentName, fromDrawer: Boolean): List<PopRow> {
+    private fun appRows(cn: ComponentName, item: Item?): List<PopRow> {
         val rows = ArrayList<PopRow>()
+        val pkg = cn.packageName
+        val locked = Prefs.bool("lock_layout")
+        rows.add(PopRow("App info", null, GlyphView.INFO, 0) { appInfo(cn) })
+        if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null, GlyphView.TRASH, 0) { uninstall(cn) })
+        val usage = Intent("android.settings.action.APP_USAGE_SETTINGS").putExtra(Intent.EXTRA_PACKAGE_NAME, pkg)
+        if (usage.resolveActivity(packageManager) != null) {
+            rows.add(PopRow("Screen time", null, GlyphView.HOURGLASS, 0) {
+                try {
+                    startActivity(usage)
+                } catch (e: Exception) {
+                }
+            })
+        }
+        if (item == null) {
+            rows.add(PopRow("Hide app", null, GlyphView.HIDE, 0) {
+                Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
+                drawer.reload()
+            })
+        } else if (!locked) {
+            rows.add(PopRow("Remove", null, GlyphView.CLOSE, 0) {
+                removeItem(item)
+                Model.normalize()
+                Model.save()
+                rebindHome()
+            })
+        }
+        if (!locked && awm.getInstalledProvidersForPackage(pkg, Process.myUserHandle()).isNotEmpty()) {
+            rows.add(PopRow("Widgets", null, GlyphView.WIDGETS) { pickWidget(pkg) })
+        }
+        if (pkg != packageName) rows.add(PopRow("Kill", null, GlyphView.CLOSE) { killApp(cn) })
         val la = getSystemService(LauncherApps::class.java)
         for (s in shortcutsFor(cn)) {
             val ic = try {
@@ -752,26 +827,13 @@ class LauncherActivity : Activity() {
             } catch (e: Exception) {
                 null
             }
-            rows.add(PopRow(s.shortLabel?.toString() ?: "", ic) {
+            rows.add(PopRow(s.shortLabel?.toString() ?: "", ic, -1, 2) {
                 try {
                     la.startShortcut(s, null, null)
                 } catch (e: Exception) {
                 }
             })
         }
-        rows.add(PopRow("App info", null, GlyphView.INFO) { appInfo(cn) })
-        if (fromDrawer) {
-            rows.add(PopRow("Hide app", null, GlyphView.HIDE) {
-                Prefs.putStrSet("hidden", Prefs.strSet("hidden") + cn.flattenToString())
-                drawer.reload()
-            })
-        }
-        if (isUninstallable(cn)) rows.add(PopRow("Uninstall", null, GlyphView.TRASH) { uninstall(cn) })
-        val pkg = cn.packageName
-        if (!Prefs.bool("lock_layout") && awm.getInstalledProvidersForPackage(pkg, Process.myUserHandle()).isNotEmpty()) {
-            rows.add(PopRow("Widgets", null, GlyphView.WIDGETS) { pickWidget(pkg) })
-        }
-        if (pkg != packageName) rows.add(PopRow("Kill", null, GlyphView.CLOSE) { killApp(cn) })
         return rows
     }
 
@@ -790,43 +852,64 @@ class LauncherActivity : Activity() {
         card.minimumWidth = dpi(215f)
         val big = dp(26f)
         val small = dp(4f)
-        val n = rows.size
-        for ((i, r) in rows.withIndex()) {
-            val t0 = if (i == 0) big else small
-            val b0 = if (i == n - 1) big else small
-            val radii = floatArrayOf(t0, t0, t0, t0, b0, b0, b0, b0)
-            val fill = GradientDrawable()
-            fill.setColor(0xFFFCF5F3.toInt())
-            fill.cornerRadii = radii
-            val mask = GradientDrawable()
-            mask.setColor(Color.BLACK)
-            mask.cornerRadii = radii
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dpi(14f), 0, dpi(22f), 0)
-            row.background = rippleOn(fill, mask)
-            if (r.icon != null) {
-                val iv = ImageView(this)
-                iv.setImageDrawable(r.icon)
-                row.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
-            } else if (r.glyph >= 0) {
-                row.addView(GlyphView(this, r.glyph, C.TEXT), LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
-            } else {
-                row.setPadding(dpi(24f), 0, dpi(22f), 0)
-            }
-            val t = TextView(this)
-            t.text = r.label
-            t.textSize = 14.5f
-            t.setTextColor(C.TEXT)
-            row.addView(t)
-            row.setOnClickListener {
-                dragLayer.dismissOverlay()
-                r.action()
-            }
+        val color = 0xFFFCF5F3.toInt()
+        fun add(v: View) {
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
-            if (i > 0) lp.topMargin = dpi(2f)
-            card.addView(row, lp)
+            if (card.childCount > 0) lp.topMargin = dpi(2f)
+            card.addView(v, lp)
+        }
+        fun click(r: PopRow) = View.OnClickListener {
+            dragLayer.dismissOverlay()
+            r.action()
+        }
+        for ((group, list) in rows.groupBy { it.group }.toSortedMap()) {
+            if (group == 0) {
+                val pill = LinearLayout(this)
+                pill.background = rrect(color, big)
+                pill.clipToOutline = true
+                for (r in list) {
+                    val cell = FrameLayout(this)
+                    cell.background = ripple()
+                    cell.contentDescription = r.label
+                    cell.addView(GlyphView(this, r.glyph, C.TEXT), FrameLayout.LayoutParams(dpi(22f), dpi(22f), Gravity.CENTER))
+                    cell.setOnClickListener(click(r))
+                    pill.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                }
+                add(pill)
+                continue
+            }
+            for ((i, r) in list.withIndex()) {
+                val t0 = if (i == 0) big else small
+                val b0 = if (i == list.size - 1) big else small
+                val radii = floatArrayOf(t0, t0, t0, t0, b0, b0, b0, b0)
+                val fill = GradientDrawable()
+                fill.setColor(color)
+                fill.cornerRadii = radii
+                val mask = GradientDrawable()
+                mask.setColor(Color.BLACK)
+                mask.cornerRadii = radii
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dpi(14f), 0, dpi(22f), 0)
+                row.background = rippleOn(fill, mask)
+                if (r.icon != null) {
+                    val iv = ImageView(this)
+                    iv.setImageDrawable(r.icon)
+                    row.addView(iv, LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
+                } else if (r.glyph >= 0) {
+                    row.addView(GlyphView(this, r.glyph, C.TEXT), LinearLayout.LayoutParams(dpi(24f), dpi(24f)).apply { rightMargin = dpi(16f) })
+                } else {
+                    row.setPadding(dpi(24f), 0, dpi(22f), 0)
+                }
+                val t = TextView(this)
+                t.text = r.label
+                t.textSize = 14.5f
+                t.setTextColor(C.TEXT)
+                row.addView(t)
+                row.setOnClickListener(click(r))
+                add(row)
+            }
         }
         card.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val pw = card.measuredWidth
@@ -858,9 +941,11 @@ class LauncherActivity : Activity() {
         y = minOf(maxOf(y, insetTop), h - ph - insetBottom)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
+        var pivot = pw / 2f
         if (anchor != null) {
             val aw = dpi(22f)
             val ax = minOf(maxOf(cx - x, dpi(30f)), pw - dpi(30f))
+            pivot = ax.toFloat()
             val arrow = ArrowView(this, !above)
             val alp = LinearLayout.LayoutParams(aw, ah)
             alp.leftMargin = ax - aw / 2
@@ -878,7 +963,9 @@ class LauncherActivity : Activity() {
         lp.leftMargin = x
         lp.topMargin = y
         box.layoutParams = lp
-        dragLayer.show(box)
+        box.pivotX = pivot
+        box.pivotY = if (above) ph.toFloat() else 0f
+        dragLayer.showMenu(box)
     }
 
     fun showWorkspaceMenu(x: Float, y: Float) {
@@ -927,14 +1014,6 @@ class LauncherActivity : Activity() {
             v.setOnClickListener {
                 launch(k.cn!!, v)
                 dragLayer.dismissOverlay()
-            }
-            v.setOnLongClickListener {
-                haptic()
-                if (!Prefs.bool("lock_layout")) {
-                    drag.begin(v, k, null, lastRawX, lastRawY)
-                    dragLayer.dismissOverlay()
-                }
-                true
             }
             val lp = GridLayout.LayoutParams()
             lp.width = cellW
@@ -998,15 +1077,15 @@ class LauncherActivity : Activity() {
             if (n != folder.title) {
                 folder.title = n
                 Model.save()
+                bubbles().forEach { if (it.tag === folder) it.label = n }
             }
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             root.requestFocus()
-            rebindAll()
         }) {
-            card.animate().scaleX(0.2f).scaleY(0.2f).alpha(0f).setDuration(170)
+            card.animate().scaleX(0.2f).scaleY(0.2f).alpha(0f).setDuration(200).setInterpolator(Ease.EXIT).withLayer()
                 .withEndAction { dragLayer.removeView(card) }.start()
         }
-        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(300).setInterpolator(Ease.ENTER).withLayer().start()
     }
 
     private fun liftFolder() {
@@ -1082,7 +1161,7 @@ class LauncherActivity : Activity() {
         Model.items.add(i)
         Model.normalize()
         Model.save()
-        rebindAll()
+        rebindHome()
         workspace.goTo(i.screen, true)
     }
 
@@ -1272,6 +1351,10 @@ class LauncherActivity : Activity() {
             drag.cancel()
             return
         }
+        if (dragLayer.popup != null) {
+            dragLayer.dismissPopup()
+            return
+        }
         if (dragLayer.overlay != null) {
             dragLayer.dismissOverlay()
             return
@@ -1340,7 +1423,7 @@ class LauncherActivity : Activity() {
         Model.normalize()
         Model.save()
         root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        rebindAll()
+        rebindHome()
         val lay = workspace.pages.getOrNull(pageIdx) ?: return
         lay.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -1480,7 +1563,7 @@ class LauncherActivity : Activity() {
         private val slop = ViewConfiguration.get(this@LauncherActivity).scaledTouchSlop * 0.75f
         private val maxFling = ViewConfiguration.get(this@LauncherActivity).scaledMaximumFlingVelocity.toFloat()
 
-        private fun canSwipe(): Boolean = !selecting && !drag.active && dragLayer.overlay == null
+        private fun canSwipe(): Boolean = !selecting && !drag.active && !dragLayer.busy
 
         private fun beginSwipe(p: Float, y: Float) {
             swiping = true
@@ -1605,6 +1688,8 @@ class LauncherActivity : Activity() {
 
     inner class DragLayer : FrameLayout(this@LauncherActivity) {
         var overlay: View? = null
+        var popup: View? = null
+        val busy: Boolean get() = overlay != null || popup != null
         private var onDismiss: (() -> Unit)? = null
         private var onExit: (() -> Unit)? = null
         private var swallow = false
@@ -1617,7 +1702,25 @@ class LauncherActivity : Activity() {
             addView(v)
         }
 
+        fun showMenu(v: View) {
+            dismissPopup()
+            popup = v
+            v.alpha = 0f
+            v.scaleX = 0.85f
+            v.scaleY = 0.85f
+            addView(v)
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(Ease.ENTER).withLayer().start()
+        }
+
+        fun dismissPopup() {
+            val p = popup ?: return
+            popup = null
+            p.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(100).setInterpolator(Ease.EXIT).withLayer()
+                .withEndAction { removeView(p) }.start()
+        }
+
         fun dismissOverlay() {
+            dismissPopup()
             val o = overlay ?: return
             overlay = null
             val x = onExit
@@ -1629,13 +1732,13 @@ class LauncherActivity : Activity() {
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-            val o = overlay ?: return false
+            val o = popup ?: overlay ?: return false
             if (drag.active) return false
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 val r = Rect()
                 o.getHitRect(r)
                 if (!r.contains(ev.x.toInt(), ev.y.toInt())) {
-                    dismissOverlay()
+                    if (popup != null) dismissPopup() else dismissOverlay()
                     swallow = true
                     return true
                 }

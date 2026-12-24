@@ -111,6 +111,7 @@ class DragController(private val act: LauncherActivity) {
     private var pending: Cell? = null
     private var ax = 0f
     private var ay = 0f
+    private var iconMid = 0f
     private var px = 0f
     private var py = 0f
     private val reorderRun = Runnable { showReorder() }
@@ -145,6 +146,7 @@ class DragController(private val act: LauncherActivity) {
             ax = v.width / 2f
             ay = if (v is BubbleView) v.iconCenterY() else v.height / 2f
         }
+        iconMid = if (v is BubbleView) v.iconCenterY() else v.height / 2f
         val dl = IntArray(2)
         act.dragLayer.getLocationOnScreen(dl)
         dlx = dl[0].toFloat()
@@ -156,8 +158,9 @@ class DragController(private val act: LauncherActivity) {
         act.dragLayer.addView(iv, FrameLayout.LayoutParams(bmp.width, bmp.height))
         iv.translationX = rx - offX - dlx
         iv.translationY = ry - offY - dly
-        iv.scaleX = 1.08f
-        iv.scaleY = 1.08f
+        iv.pivotX = bmp.width / 2f
+        iv.pivotY = iconMid
+        iv.animate().scaleX(1.08f).scaleY(1.08f).setDuration(120).start()
         dv = iv
         if (item != null) v.visibility = View.INVISIBLE
         act.cancelTouches()
@@ -207,14 +210,25 @@ class DragController(private val act: LauncherActivity) {
             d.animate().scaleX(0f).scaleY(0f).alpha(0f).rotation(25f).setDuration(260)
                 .withEndAction { act.dragLayer.removeView(d) }.start()
         }
+        val ghost = dv
+        dv = null
+        val mid = iconMid
+        var landed: Item? = it
         finish()
         when (bar) {
-            DropBar.REMOVE -> if (it != null) act.removeItem(it)
+            DropBar.REMOVE -> if (it != null) {
+                act.removeItem(it)
+                landed = null
+            }
             DropBar.INFO -> if (cn != null) act.appInfo(cn)
             DropBar.UNINSTALL -> if (cn != null) act.uninstall(cn)
-            else -> drop(cell, it, a, shown, folder, right)
+            else -> landed = drop(cell, it, a, shown, folder, right) ?: it
         }
         act.afterDrag()
+        val end = landed
+        if (ghost != null) {
+            if (end != null) act.settle(ghost, end, mid) else act.dragLayer.removeView(ghost)
+        }
     }
 
     fun cancel() {
@@ -330,7 +344,7 @@ class DragController(private val act: LauncherActivity) {
             val to = moves[it]
             val dx = if (to == null) 0f else (to[0] - it.x) * layout.cellW()
             val dy = if (to == null) 0f else (to[1] - it.y) * layout.cellH()
-            v.animate().translationX(dx).translationY(dy).setDuration(180).start()
+            v.animate().translationX(dx).translationY(dy).setDuration(250).setInterpolator(Ease.MOVE).start()
         }
     }
 
@@ -376,7 +390,7 @@ class DragController(private val act: LauncherActivity) {
         return true
     }
 
-    private fun drop(cell: Cell, existing: Item?, a: AppInfo?, shown: Map<Item, IntArray>?, folder: Boolean, right: Boolean) {
+    private fun drop(cell: Cell, existing: Item?, a: AppInfo?, shown: Map<Item, IntArray>?, folder: Boolean, right: Boolean): Item? {
         val container = containerOf(cell)
         val screen = screenOf(cell)
         val isNew = existing == null
@@ -399,12 +413,13 @@ class DragController(private val act: LauncherActivity) {
                 val n = nearest(it, container, screen, cx, cy)
                 if (n == null) {
                     act.toast("No more room")
-                    return
+                    return null
                 }
                 place(it, container, screen, n[0], n[1])
             }
         }
         if (isNew && !Model.items.contains(it)) Model.items.add(it)
+        return it
     }
 
     private fun place(it: Item, container: Long, screen: Int, x: Int, y: Int) {

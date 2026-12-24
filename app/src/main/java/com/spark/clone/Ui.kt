@@ -31,6 +31,7 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
         const val VOICE = 13
         const val SCAN = 14
         const val CHECK = 15
+        const val HOURGLASS = 16
         private const val G_BLUE = 0xFF4285F4.toInt()
         private const val G_RED = 0xFFEA4335.toInt()
         private const val G_YELLOW = 0xFFFBBC05.toInt()
@@ -55,6 +56,21 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
                 c.drawCircle(s * 0.5f, s * 0.5f, s * 0.4f, p)
                 c.drawLine(s * 0.32f, s * 0.52f, s * 0.45f, s * 0.64f, p)
                 c.drawLine(s * 0.45f, s * 0.64f, s * 0.69f, s * 0.39f, p)
+            }
+            HOURGLASS -> {
+                p.strokeWidth = s * 0.08f
+                c.drawLine(s * 0.24f, s * 0.14f, s * 0.76f, s * 0.14f, p)
+                c.drawLine(s * 0.24f, s * 0.86f, s * 0.76f, s * 0.86f, p)
+                val path = Path()
+                path.moveTo(s * 0.31f, s * 0.14f)
+                path.lineTo(s * 0.31f, s * 0.3f)
+                path.lineTo(s * 0.69f, s * 0.7f)
+                path.lineTo(s * 0.69f, s * 0.86f)
+                path.moveTo(s * 0.69f, s * 0.14f)
+                path.lineTo(s * 0.69f, s * 0.3f)
+                path.lineTo(s * 0.31f, s * 0.7f)
+                path.lineTo(s * 0.31f, s * 0.86f)
+                c.drawPath(path, p)
             }
             BACK -> {
                 val ax = s * 0.28f
