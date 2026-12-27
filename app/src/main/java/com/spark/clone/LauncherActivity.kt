@@ -1187,7 +1187,7 @@ class LauncherActivity : Activity() {
             { c, r -> size.text = "$c \u00d7 $r" },
             { c, r -> save(c, r) }
         )
-        box.addView(picker)
+        box.addView(picker, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val auto = text("Auto")
         auto.background = rrect(C.TOP, dp(20f))
         auto.setOnClickListener { save(0, 0) }
