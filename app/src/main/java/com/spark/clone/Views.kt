@@ -162,6 +162,13 @@ class BubbleView(ctx: Context) : View(ctx) {
         buildLayout()
     }
 
+    fun fit(size: Int, textScale: Float) {
+        iconPx = size
+        textPx *= textScale
+        buildLayout()
+        invalidate()
+    }
+
     fun iconCenterY(): Float = (if (centerV) (height - iconPx) / 2 else topPad) + iconPx / 2f
 
     fun iconRect(): Rect {

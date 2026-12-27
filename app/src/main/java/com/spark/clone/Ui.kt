@@ -425,6 +425,52 @@ class StepSlider(ctx: Context) : View(ctx) {
     }
 }
 
+class GridPicker(
+    ctx: Context,
+    private var cols: Int,
+    private var rows: Int,
+    private val preview: (Int, Int) -> Unit,
+    private val pick: (Int, Int) -> Unit
+) : View(ctx) {
+    private val cell = ctx.dpi(24f)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onMeasure(w: Int, h: Int) {
+        setMeasuredDimension(cell * MAX_GRID, cell * MAX_GRID)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val pad = dp(2.5f)
+        val r = dp(6f)
+        for (y in 0 until MAX_GRID) {
+            for (x in 0 until MAX_GRID) {
+                val on = x < cols && y < rows
+                p.color = if (on) C.RED else C.RED_LIGHT
+                p.alpha = if (on) 255 else 90
+                c.drawRoundRect(x * cell + pad, y * cell + pad, (x + 1) * cell - pad, (y + 1) * cell - pad, r, r, p)
+            }
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val x = (e.x / cell).toInt().coerceIn(0, MAX_GRID - 1) + 1
+        val y = (e.y / cell).toInt().coerceIn(0, MAX_GRID - 1) + 1
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                parent.requestDisallowInterceptTouchEvent(true)
+                if (x != cols || y != rows) {
+                    cols = x
+                    rows = y
+                    preview(x, y)
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> pick(x, y)
+        }
+        return true
+    }
+}
+
 class CornerMask(ctx: Context, private val col: Int, private val rad: Float) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col }
 

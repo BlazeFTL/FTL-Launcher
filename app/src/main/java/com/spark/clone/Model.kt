@@ -17,6 +17,7 @@ const val COLS = 6
 const val ROWS = 10
 const val HOME_ROWS = 5
 const val BASE = ROWS - HOME_ROWS
+const val MAX_GRID = 10
 
 class AppInfo(val cn: ComponentName, val label: String)
 
@@ -26,6 +27,8 @@ class Item(var id: Long, var type: Int, var container: Long, var screen: Int, va
     var cn: ComponentName? = null
     var title = ""
     var widgetId = -1
+    var gridCols = 0
+    var gridRows = 0
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -39,6 +42,8 @@ class Item(var id: Long, var type: Int, var container: Long, var screen: Int, va
         put("cn", cn?.flattenToString() ?: "")
         put("title", title)
         put("w", widgetId)
+        put("gc", gridCols)
+        put("gr", gridRows)
     }
 
     companion object {
@@ -54,6 +59,8 @@ class Item(var id: Long, var type: Int, var container: Long, var screen: Int, va
             if (s.isNotEmpty()) i.cn = ComponentName.unflattenFromString(s)
             i.title = o.optString("title")
             i.widgetId = o.optInt("w", -1)
+            i.gridCols = o.optInt("gc", 0).coerceIn(0, MAX_GRID)
+            i.gridRows = o.optInt("gr", 0).coerceIn(0, MAX_GRID)
             return i
         }
     }

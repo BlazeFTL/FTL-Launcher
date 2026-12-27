@@ -1019,13 +1019,35 @@ class LauncherActivity : Activity() {
         val kids = Model.folderKids(folder.id)
         val icon = IconCache.size(this)
         val labelH = sp(12f * Prefs.int("font_size") / 100f) * 1.2f * Prefs.int("label_lines")
-        val cellW = maxOf(dpi(60.6f), icon + dpi(12f))
-        val cellH = maxOf(dpi(70f), icon + dpi(17f) + labelH.toInt())
+        var cellW = maxOf(dpi(60.6f), icon + dpi(12f))
+        var cellH = maxOf(dpi(70f), icon + dpi(17f) + labelH.toInt())
         val side = dpi(11f)
+        val maxW = maxOf(1, root.width - side * 2 - dpi(16f))
+        val top = insetTop + dpi(8f)
+        val bottom = workspace.bottom - dpi(62f)
+        val custom = folder.gridCols > 0 && folder.gridRows > 0
         var cols = 1
-        while (cols < 5 && cols * cols < kids.size) cols++
-        cols = cols.coerceAtMost(maxOf(1, (root.width - side * 2 - dpi(16f)) / cellW))
+        if (custom) {
+            cols = folder.gridCols
+        } else {
+            while (cols < 5 && cols * cols < kids.size) cols++
+            cols = cols.coerceAtMost(maxOf(1, maxW / cellW))
+        }
         val lines = (kids.size + cols - 1) / cols
+        var iconPx = icon
+        var textScale = 1f
+        var scrollH = if (lines > 4) cellH * 9 / 2 else 0
+        if (custom) {
+            val fullW = cellW
+            cellW = minOf(cellW, maxW / cols)
+            textScale = (cellW.toFloat() / fullW).coerceAtLeast(0.75f)
+            val maxH = maxOf(1, bottom - top - dpi(82f))
+            val shown = maxOf(1, minOf(lines, folder.gridRows, maxH / dpi(60f)))
+            cellH = minOf(cellH, maxH / shown)
+            val textH = if (Prefs.bool("drawer_labels")) (labelH * textScale).toInt() else 0
+            iconPx = minOf(icon, cellW - dpi(8f), cellH - dpi(17f) - textH).coerceAtLeast(dpi(20f))
+            scrollH = if (lines > shown) cellH * shown else 0
+        }
 
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
@@ -1038,6 +1060,7 @@ class LauncherActivity : Activity() {
         g.columnCount = cols
         for (k in kids) {
             val v = createView(k, BubbleView.FOLDER)
+            if (custom) (v as BubbleView).fit(iconPx, textScale)
             v.setOnClickListener {
                 launch(k.cn!!, v)
                 dragLayer.dismissOverlay()
@@ -1047,14 +1070,18 @@ class LauncherActivity : Activity() {
             lp.height = cellH
             g.addView(v, lp)
         }
-        if (lines > 4) {
+        if (scrollH > 0) {
             val sc = ScrollView(this)
             sc.isVerticalScrollBarEnabled = false
             sc.overScrollMode = View.OVER_SCROLL_NEVER
             sc.addView(g)
-            card.addView(sc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellH * 9 / 2))
+            val lp = LinearLayout.LayoutParams(cols * cellW, scrollH)
+            lp.gravity = Gravity.CENTER_HORIZONTAL
+            card.addView(sc, lp)
         } else {
-            card.addView(g)
+            val lp = LinearLayout.LayoutParams(cols * cellW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.gravity = Gravity.CENTER_HORIZONTAL
+            card.addView(g, lp)
         }
 
         val title = EditText(this)
@@ -1067,16 +1094,30 @@ class LauncherActivity : Activity() {
         title.setTextColor(C.TEXT)
         title.background = null
         title.setSingleLine()
-        title.setPadding(0, 0, 0, 0)
+        title.setPadding(dpi(40f), 0, dpi(40f), 0)
         title.imeOptions = EditorInfo.IME_ACTION_DONE
         title.setOnEditorActionListener { _, _, _ ->
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             root.requestFocus()
             true
         }
-        card.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(60f)))
+        val header = FrameLayout(this)
+        header.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val gear = FrameLayout(this)
+        gear.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1F000000), null, rrect(Color.BLACK, dp(20f))
+        )
+        gear.contentDescription = "Folder grid"
+        gear.addView(GlyphView(this, GlyphView.GEAR, C.TEXT), FrameLayout.LayoutParams(dpi(20f), dpi(20f), Gravity.CENTER))
+        gear.setOnClickListener {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+            root.requestFocus()
+            showGridPicker(folder, anchor, card, cols, if (custom) folder.gridRows else minOf(lines, 4))
+        }
+        header.addView(gear, FrameLayout.LayoutParams(dpi(40f), dpi(40f), Gravity.END or Gravity.CENTER_VERTICAL))
+        card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(60f)))
 
-        val w = cols * cellW + dpi(16f)
+        val w = maxOf(cols * cellW + dpi(16f), dpi(180f))
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val h = card.measuredHeight
         val at = IntArray(2)
@@ -1085,8 +1126,6 @@ class LauncherActivity : Activity() {
         dragLayer.getLocationOnScreen(origin)
         val cx = at[0] - origin[0] + anchor.width / 2
         val cy = at[1] - origin[1] + if (anchor is BubbleView) (anchor.iconCenterY() + dp(12f)).toInt() else anchor.height / 2
-        val top = insetTop + dpi(8f)
-        val bottom = workspace.bottom - dpi(62f)
         val x = (cx - w / 2).coerceIn(side, maxOf(side, root.width - w - side))
         val y = (cy - h / 2).coerceIn(top, maxOf(top, bottom - h))
         val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
@@ -1113,6 +1152,58 @@ class LauncherActivity : Activity() {
                 .withEndAction { dragLayer.removeView(card) }.start()
         }
         card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180).setInterpolator(Ease.ENTER).withLayer().start()
+    }
+
+    private fun showGridPicker(folder: Item, anchor: View, under: View, cols: Int, rows: Int) {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER_HORIZONTAL
+        box.background = rrect(C.CARD, dp(28f))
+        box.elevation = dp(16f)
+        box.isClickable = true
+        box.setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
+
+        fun text(value: String) = TextView(this).apply {
+            text = value
+            textSize = 16f
+            typeface = Fonts.regular(this@LauncherActivity)
+            setTextColor(C.TEXT)
+            gravity = Gravity.CENTER
+        }
+
+        fun save(c: Int, r: Int) {
+            folder.gridCols = c
+            folder.gridRows = r
+            Model.save()
+            haptic()
+            dragLayer.dismissOverlay()
+            openFolder(folder, anchor)
+        }
+
+        val size = text(if (folder.gridCols > 0) "$cols \u00d7 $rows" else "Auto")
+        box.addView(size, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(32f)))
+        val picker = GridPicker(
+            this, cols.coerceIn(1, MAX_GRID), rows.coerceIn(1, MAX_GRID),
+            { c, r -> size.text = "$c \u00d7 $r" },
+            { c, r -> save(c, r) }
+        )
+        box.addView(picker)
+        val auto = text("Auto")
+        auto.background = rrect(C.TOP, dp(20f))
+        auto.setOnClickListener { save(0, 0) }
+        val autoLp = LinearLayout.LayoutParams(dpi(120f), dpi(40f))
+        autoLp.topMargin = dpi(10f)
+        box.addView(auto, autoLp)
+
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val w = box.measuredWidth
+        val h = box.measuredHeight
+        val at = under.layoutParams as FrameLayout.LayoutParams
+        val lp = FrameLayout.LayoutParams(w, h, Gravity.TOP or Gravity.START)
+        lp.leftMargin = (at.leftMargin + at.width / 2 - w / 2).coerceIn(0, maxOf(0, root.width - w))
+        lp.topMargin = (at.topMargin + at.height / 2 - h / 2).coerceIn(insetTop, maxOf(insetTop, root.height - h))
+        box.layoutParams = lp
+        dragLayer.showMenu(box)
     }
 
     private fun liftFolder() {
