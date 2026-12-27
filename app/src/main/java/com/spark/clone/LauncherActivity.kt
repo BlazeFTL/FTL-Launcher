@@ -1028,7 +1028,7 @@ class LauncherActivity : Activity() {
         val custom = folder.gridCols > 0 && folder.gridRows > 0
         var cols = 1
         if (custom) {
-            cols = folder.gridCols
+            cols = fitCols(folder.gridCols, kids.size)
         } else {
             while (cols < 5 && cols * cols < kids.size) cols++
             cols = cols.coerceAtMost(maxOf(1, maxW / cellW))
@@ -1042,7 +1042,7 @@ class LauncherActivity : Activity() {
             cellW = minOf(cellW, maxW / cols)
             textScale = (cellW.toFloat() / fullW).coerceAtLeast(0.75f)
             val maxH = maxOf(1, bottom - top - dpi(82f))
-            val shown = maxOf(1, minOf(lines, folder.gridRows, maxH / dpi(60f)))
+            val shown = maxOf(1, minOf(lines, maxH / dpi(60f)))
             cellH = minOf(cellH, maxH / shown)
             val textH = if (Prefs.bool("drawer_labels")) (labelH * textScale).toInt() else 0
             iconPx = minOf(icon, cellW - dpi(8f), cellH - dpi(17f) - textH).coerceAtLeast(dpi(20f))
@@ -1112,12 +1112,13 @@ class LauncherActivity : Activity() {
         gear.setOnClickListener {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             root.requestFocus()
-            showGridPicker(folder, anchor, card, cols, if (custom) folder.gridRows else minOf(lines, 4))
+            showGridPicker(folder, anchor, card, cols, lines)
         }
         header.addView(gear, FrameLayout.LayoutParams(dpi(40f), dpi(40f), Gravity.END or Gravity.CENTER_VERTICAL))
         card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(60f)))
 
-        val w = maxOf(cols * cellW + dpi(16f), dpi(180f))
+        val titleW = title.paint.measureText(folder.title).toInt() + dpi(100f)
+        val w = maxOf(cols * cellW + dpi(16f), dpi(180f), minOf(titleW, maxW + dpi(16f)))
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val h = card.measuredHeight
         val at = IntArray(2)
@@ -1183,7 +1184,7 @@ class LauncherActivity : Activity() {
         val size = text(if (folder.gridCols > 0) "$cols \u00d7 $rows" else "Auto")
         box.addView(size, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(32f)))
         val picker = GridPicker(
-            this, cols.coerceIn(1, MAX_GRID), rows.coerceIn(1, MAX_GRID),
+            this, cols.coerceIn(1, MAX_GRID), rows.coerceIn(1, MAX_GRID), Model.folderKids(folder.id).size,
             { c, r -> size.text = "$c \u00d7 $r" },
             { c, r -> save(c, r) }
         )

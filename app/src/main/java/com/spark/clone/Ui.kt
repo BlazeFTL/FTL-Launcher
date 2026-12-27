@@ -429,6 +429,7 @@ class GridPicker(
     ctx: Context,
     private var cols: Int,
     private var rows: Int,
+    private val count: Int,
     private val preview: (Int, Int) -> Unit,
     private val pick: (Int, Int) -> Unit
 ) : View(ctx) {
@@ -453,8 +454,8 @@ class GridPicker(
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val x = (e.x / cell).toInt().coerceIn(0, MAX_GRID - 1) + 1
-        val y = (e.y / cell).toInt().coerceIn(0, MAX_GRID - 1) + 1
+        val x = fitCols((e.x / cell).toInt() + 1, count)
+        val y = fitRows(x, count)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent.requestDisallowInterceptTouchEvent(true)

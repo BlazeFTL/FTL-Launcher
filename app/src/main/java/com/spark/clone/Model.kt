@@ -19,6 +19,14 @@ const val HOME_ROWS = 5
 const val BASE = ROWS - HOME_ROWS
 const val MAX_GRID = 10
 
+fun fitCols(cols: Int, count: Int): Int {
+    val max = count.coerceIn(1, MAX_GRID)
+    val min = ((count + MAX_GRID - 1) / MAX_GRID).coerceIn(1, max)
+    return cols.coerceIn(min, max)
+}
+
+fun fitRows(cols: Int, count: Int): Int = ((count + cols - 1) / cols).coerceIn(1, MAX_GRID)
+
 class AppInfo(val cn: ComponentName, val label: String)
 
 class Item(var id: Long, var type: Int, var container: Long, var screen: Int, var x: Int, var y: Int) {
