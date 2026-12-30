@@ -78,6 +78,7 @@ object Model {
     val apps = ArrayList<AppInfo>()
     val items = ArrayList<Item>()
     private var nextId = 1L
+    var topRows = 0
     private val byLabel = Comparator<AppInfo> { a, b -> a.label.compareTo(b.label, true) }
 
     fun init(ctx: Context) {
@@ -226,14 +227,47 @@ object Model {
         }
     }
 
+    fun minRow(container: Long, screen: Int): Int = if (container == WORKSPACE && screen == 0) topRows else 0
+
+    fun clearHeader(): Boolean {
+        val covered = items.filter { it.container == WORKSPACE && it.screen == 0 && it.y < topRows }
+            .sortedWith(compareBy<Item>({ it.y }, { it.x }))
+        for (item in covered) {
+            var best: IntArray? = null
+            var bd = Int.MAX_VALUE
+            for (y in topRows..ROWS - item.sy) {
+                for (x in 0..COLS - item.sx) {
+                    if (!areaFree(WORKSPACE, 0, x, y, item.sx, item.sy, item)) continue
+                    val d = (y - item.y) * COLS + abs(x - item.x)
+                    if (d < bd) {
+                        bd = d
+                        best = intArrayOf(x, y)
+                    }
+                }
+            }
+            val spot = best
+            if (spot != null) {
+                item.x = spot[0]
+                item.y = spot[1]
+            } else {
+                val t = findSpace(item.sx, item.sy, 1) ?: continue
+                item.screen = t.first
+                item.x = t.second
+                item.y = t.third
+            }
+        }
+        if (covered.isEmpty()) return false
+        return save()
+    }
+
     fun makeRoom(container: Long, screen: Int, x: Int, y: Int, sx: Int, sy: Int, ignore: Item?, pushRight: Boolean): Map<Item, IntArray>? {
         val rows = if (container == HOTSEAT) 1 else ROWS
-        if (x + sx > COLS || y + sy > rows) return null
+        if (x + sx > COLS || y + sy > rows || y < minRow(container, screen)) return null
         val others = items.filter { it !== ignore && it.container == container && (container != WORKSPACE || it.screen == screen) }
         val hit = others.filter { x < it.x + it.sx && x + sx > it.x && y < it.y + it.sy && y + sy > it.y }
         if (hit.isEmpty()) return emptyMap()
         if (hit.any { it.type == Item.WIDGET }) return null
-        val minY = if (container == WORKSPACE && screen == 0) minOf(BASE, y) else 0
+        val minY = if (container == WORKSPACE && screen == 0) maxOf(topRows, minOf(BASE, y)) else 0
         fun at(cx: Int, cy: Int) = others.firstOrNull { cx >= it.x && cx < it.x + it.sx && cy >= it.y && cy < it.y + it.sy }
         fun free(cx: Int, cy: Int) = cx in 0 until COLS && cy in minY until rows && at(cx, cy) == null &&
             !(cx >= x && cx < x + sx && cy >= y && cy < y + sy)
@@ -346,7 +380,7 @@ object Model {
     fun findSpace(sx: Int, sy: Int, from: Int = 0): Triple<Int, Int, Int>? {
         if (sx > COLS || sy > ROWS) return null
         for (s in from..maxOf(from, pages())) {
-            val ys = if (s == 0) (BASE..ROWS - sy).toList() + (0 until minOf(BASE, ROWS - sy + 1)).toList() else (0..ROWS - sy).toList()
+            val ys = if (s == 0) (maxOf(BASE, topRows)..ROWS - sy).toList() + (topRows until minOf(BASE, ROWS - sy + 1)).toList() else (0..ROWS - sy).toList()
             for (y in ys) {
                 for (x in 0..COLS - sx) {
                     if (areaFree(WORKSPACE, s, x, y, sx, sy, null)) return Triple(s, x, y)

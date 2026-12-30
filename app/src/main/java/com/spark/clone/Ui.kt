@@ -57,21 +57,7 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
                 c.drawLine(s * 0.32f, s * 0.52f, s * 0.45f, s * 0.64f, p)
                 c.drawLine(s * 0.45f, s * 0.64f, s * 0.69f, s * 0.39f, p)
             }
-            HOURGLASS -> {
-                p.strokeWidth = s * 0.08f
-                c.drawLine(s * 0.24f, s * 0.14f, s * 0.76f, s * 0.14f, p)
-                c.drawLine(s * 0.24f, s * 0.86f, s * 0.76f, s * 0.86f, p)
-                val path = Path()
-                path.moveTo(s * 0.31f, s * 0.14f)
-                path.lineTo(s * 0.31f, s * 0.3f)
-                path.lineTo(s * 0.69f, s * 0.7f)
-                path.lineTo(s * 0.69f, s * 0.86f)
-                path.moveTo(s * 0.69f, s * 0.14f)
-                path.lineTo(s * 0.69f, s * 0.3f)
-                path.lineTo(s * 0.31f, s * 0.7f)
-                path.lineTo(s * 0.31f, s * 0.86f)
-                c.drawPath(path, p)
-            }
+            HOURGLASS -> drawHourglass(c, s)
             BACK -> {
                 val ax = s * 0.28f
                 val ay = s * 0.5f
@@ -146,34 +132,9 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
             GEAR -> drawGear(c, s)
             WIDGETS -> drawWidgets(c, s)
             PALETTE -> drawPalette(c, s)
-            INFO -> {
-                p.strokeWidth = s * 0.08f
-                c.drawCircle(s * 0.5f, s * 0.5f, s * 0.38f, p)
-                c.drawLine(s * 0.5f, s * 0.46f, s * 0.5f, s * 0.7f, p)
-                p.style = Paint.Style.FILL
-                c.drawCircle(s * 0.5f, s * 0.31f, s * 0.05f, p)
-            }
-            TRASH -> {
-                p.strokeWidth = s * 0.08f
-                c.drawLine(s * 0.2f, s * 0.28f, s * 0.8f, s * 0.28f, p)
-                val h = Path()
-                h.moveTo(s * 0.4f, s * 0.28f)
-                h.lineTo(s * 0.4f, s * 0.18f)
-                h.lineTo(s * 0.6f, s * 0.18f)
-                h.lineTo(s * 0.6f, s * 0.28f)
-                c.drawPath(h, p)
-                val b = Path()
-                b.moveTo(s * 0.27f, s * 0.34f)
-                b.lineTo(s * 0.32f, s * 0.82f)
-                b.lineTo(s * 0.68f, s * 0.82f)
-                b.lineTo(s * 0.73f, s * 0.34f)
-                c.drawPath(b, p)
-            }
-            CLOSE -> {
-                p.strokeWidth = s * 0.09f
-                c.drawLine(s * 0.22f, s * 0.22f, s * 0.78f, s * 0.78f, p)
-                c.drawLine(s * 0.78f, s * 0.22f, s * 0.22f, s * 0.78f, p)
-            }
+            INFO -> drawInfo(c, s)
+            TRASH -> drawTrash(c, s)
+            CLOSE -> drawClose(c, s)
             HIDE -> {
                 p.strokeWidth = s * 0.08f
                 c.drawOval(RectF(s * 0.1f, s * 0.3f, s * 0.9f, s * 0.7f), p)
@@ -194,6 +155,59 @@ class GlyphView(ctx: Context, var kind: Int, var color: Int = Color.BLACK, var m
             }
         }
         c.restore()
+    }
+
+    private fun drawInfo(c: Canvas, s: Float) {
+        c.scale(s / 24f, s / 24f)
+        p.strokeWidth = 2f
+        c.drawCircle(12f, 12f, 9f, p)
+        p.style = Paint.Style.FILL
+        c.drawRect(11f, 7f, 13f, 9f, p)
+        c.drawRect(11f, 11f, 13f, 17f, p)
+    }
+
+    private fun drawTrash(c: Canvas, s: Float) {
+        c.scale(s / 24f, s / 24f)
+        p.style = Paint.Style.FILL
+        val body = Path()
+        body.fillType = Path.FillType.EVEN_ODD
+        body.moveTo(5f, 6f)
+        body.lineTo(19f, 6f)
+        body.lineTo(19f, 19f)
+        body.quadTo(19f, 21f, 17f, 21f)
+        body.lineTo(7f, 21f)
+        body.quadTo(5f, 21f, 5f, 19f)
+        body.close()
+        body.addRect(7f, 6f, 17f, 19f, Path.Direction.CW)
+        c.drawPath(body, p)
+        c.drawRect(9f, 3f, 15f, 4f, p)
+        c.drawRect(4.5f, 4f, 19.5f, 6f, p)
+        c.drawRect(9f, 8f, 11f, 17f, p)
+        c.drawRect(13f, 8f, 15f, 17f, p)
+    }
+
+    private fun drawHourglass(c: Canvas, s: Float) {
+        c.scale(s / 24f, s / 24f)
+        p.style = Paint.Style.FILL
+        val path = Path()
+        path.fillType = Path.FillType.EVEN_ODD
+        fun shape(vararg v: Float) {
+            path.moveTo(v[0], v[1])
+            for (i in 2 until v.size step 2) path.lineTo(v[i], v[i + 1])
+            path.close()
+        }
+        shape(6f, 2f, 18f, 2f, 18f, 8f, 14f, 12f, 18f, 16f, 18f, 22f, 6f, 22f, 6f, 16f, 10f, 12f, 6f, 8f)
+        shape(8f, 4f, 16f, 4f, 16f, 7.5f, 12f, 11.5f, 8f, 7.5f)
+        shape(12f, 12.5f, 16f, 16.5f, 16f, 20f, 8f, 20f, 8f, 16.5f)
+        c.drawPath(path, p)
+    }
+
+    private fun drawClose(c: Canvas, s: Float) {
+        c.scale(s / 24f, s / 24f)
+        p.strokeWidth = 2f
+        p.strokeCap = Paint.Cap.BUTT
+        c.drawLine(4.6f, 4.6f, 19.4f, 19.4f, p)
+        c.drawLine(19.4f, 4.6f, 4.6f, 19.4f, p)
     }
 
     private fun drawGear(c: Canvas, s: Float) {

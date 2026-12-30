@@ -397,7 +397,11 @@ class DragController(private val act: LauncherActivity) {
 
     private fun column(cell: Cell): Int = cell.x.coerceIn(0, maxOf(0, COLS - (item?.sx ?: 1)))
 
-    private fun row(cell: Cell): Int = if (cell.hot) 0 else cell.y.coerceIn(0, maxOf(0, ROWS - (item?.sy ?: 1)))
+    private fun row(cell: Cell): Int {
+        if (cell.hot) return 0
+        val min = Model.minRow(WORKSPACE, act.workspace.page)
+        return cell.y.coerceIn(min, maxOf(min, ROWS - (item?.sy ?: 1)))
+    }
 
     private fun containerOf(cell: Cell): Long = if (cell.hot) HOTSEAT else WORKSPACE
 
@@ -527,7 +531,8 @@ class DragController(private val act: LauncherActivity) {
             n.title = a.label
         }
         val cx = cell.x.coerceIn(0, COLS - it.sx)
-        val cy = if (cell.hot) 0 else cell.y.coerceIn(0, ROWS - it.sy)
+        val min = Model.minRow(container, screen)
+        val cy = if (cell.hot) 0 else cell.y.coerceIn(min, maxOf(min, ROWS - it.sy))
         val occ = Model.itemAt(container, screen, cx, cy, it)
         if (!(folder && occ != null && join(it, occ, container, screen))) {
             val moves = shown ?: Model.makeRoom(container, screen, cx, cy, it.sx, it.sy, it, right)
@@ -561,7 +566,7 @@ class DragController(private val act: LauncherActivity) {
         var best: IntArray? = null
         var bd = Int.MAX_VALUE
         val maxY = if (container == HOTSEAT) 0 else ROWS - it.sy
-        for (y in 0..maxY) {
+        for (y in Model.minRow(container, screen)..maxY) {
             for (x in 0..COLS - it.sx) {
                 if (Model.areaFree(container, screen, x, y, it.sx, it.sy, it)) {
                     val d = abs(x - cx) + abs(y - cy)

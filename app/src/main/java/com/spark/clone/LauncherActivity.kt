@@ -331,7 +331,22 @@ class LauncherActivity : Activity() {
         put(drawer, m, m, top, 0, 0, 0, 0)
         put(dragLayer, m, m, top, 0, 0, 0, 0)
         drawer.setInsets(insetTop, insetBottom, imeBottom)
+        val portrait = root.height > root.width && !isInMultiWindowMode
+        if (portrait && insetTop + insetBottom > 0 && !drag.active) {
+            val workspaceTop = h - (insetBottom + hotH + qsbH - drop) - wsH
+            Model.topRows = headerRows(workspaceTop, wsH / ROWS)
+            if (Model.clearHeader()) root.post { rebindHome() }
+        }
         hotseat.background = if (Prefs.bool("hotseat_bg")) rrect(Color.argb(Prefs.int("hotseat_bg_opacity") * 255 / 100, 255, 255, 255), dp(28f)) else null
+    }
+
+    private fun headerRows(workspaceTop: Int, cellH: Int): Int {
+        if (!Prefs.bool("glance") || cellH <= 0) return 0
+        var bottom = insetTop + dpi(69.5f) + dpi(30.5f)
+        if (Prefs.bool("extended")) bottom += dpi(30.5f)
+        if (Prefs.bool("random_msgs") || Prefs.bool("now_playing")) bottom += dpi(26.7f)
+        val overlap = bottom - workspaceTop - dpi(8.5f)
+        return ceil(overlap.toFloat() / cellH).toInt().coerceIn(0, BASE)
     }
 
     fun toast(s: String) {
@@ -895,7 +910,7 @@ class LauncherActivity : Activity() {
                     val cell = FrameLayout(this)
                     cell.background = ripple()
                     cell.contentDescription = r.label
-                    cell.addView(GlyphView(this, r.glyph, C.TEXT), FrameLayout.LayoutParams(dpi(22f), dpi(22f), Gravity.CENTER))
+                    cell.addView(GlyphView(this, r.glyph, 0xFF3B2D2B.toInt()), FrameLayout.LayoutParams(dpi(20f), dpi(20f), Gravity.CENTER))
                     cell.setOnClickListener(click(r))
                     pill.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
                 }
@@ -1094,7 +1109,7 @@ class LauncherActivity : Activity() {
         title.setTextColor(C.TEXT)
         title.background = null
         title.setSingleLine()
-        title.setPadding(dpi(40f), 0, dpi(40f), 0)
+        title.setPadding(dpi(32f), dpi(3f), dpi(32f), 0)
         title.imeOptions = EditorInfo.IME_ACTION_DONE
         title.setOnEditorActionListener { _, _, _ ->
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
@@ -1109,16 +1124,17 @@ class LauncherActivity : Activity() {
         )
         gear.contentDescription = "Folder grid"
         gear.addView(GlyphView(this, GlyphView.GEAR, C.TEXT), FrameLayout.LayoutParams(dpi(20f), dpi(20f), Gravity.CENTER))
+        gear.translationY = dp(1.5f)
         gear.setOnClickListener {
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
             root.requestFocus()
             showGridPicker(folder, anchor, card, cols, lines)
         }
-        header.addView(gear, FrameLayout.LayoutParams(dpi(40f), dpi(40f), Gravity.END or Gravity.CENTER_VERTICAL))
-        card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(60f)))
+        header.addView(gear, FrameLayout.LayoutParams(dpi(32f), dpi(32f), Gravity.END or Gravity.CENTER_VERTICAL))
+        card.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(58f)))
 
-        val titleW = title.paint.measureText(folder.title).toInt() + dpi(100f)
-        val w = maxOf(cols * cellW + dpi(16f), dpi(180f), minOf(titleW, maxW + dpi(16f)))
+        val titleW = ceil(title.paint.measureText(folder.title.ifEmpty { "Edit Name" })).toInt() + dpi(84f)
+        val w = maxOf(cols * cellW + dpi(16f), dpi(137f), minOf(titleW, maxW + dpi(16f)))
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val h = card.measuredHeight
         val at = IntArray(2)
@@ -1633,10 +1649,12 @@ class LauncherActivity : Activity() {
         ui.post(tick)
         refreshDots()
         transition.resumed()
+        Updater.onHome(this)
     }
 
     override fun onPause() {
         super.onPause()
+        Updater.onPause(this)
         isFront = false
         ui.removeCallbacks(tick)
         getSystemService(SensorManager::class.java).unregisterListener(shake)
@@ -1658,6 +1676,7 @@ class LauncherActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Updater.onDestroy(this)
         super.onDestroy()
         try {
             getSystemService(LauncherApps::class.java).unregisterCallback(pkgCb)

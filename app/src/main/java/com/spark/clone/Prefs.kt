@@ -48,7 +48,8 @@ object Prefs {
         "drawer_opacity" to 80,
         "rotation" to false,
         "vibration" to 0,
-        "max_refresh" to true
+        "max_refresh" to true,
+        "auto_update" to true
     )
 
     fun init(c: Context) {

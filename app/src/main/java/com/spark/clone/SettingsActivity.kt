@@ -6,15 +6,21 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,6 +28,8 @@ import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
 
 class SettingsActivity : Activity() {
     private var page = "root"
@@ -34,6 +42,10 @@ class SettingsActivity : Activity() {
     private lateinit var back: GlyphView
     private var insetTop = 0
     private var insetBottom = 0
+    private var imeBottom = 0
+    private var pinned: Set<String>? = null
+    private var query = ""
+    private var updateStatus: String? = null
     private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -53,6 +65,12 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         render()
+        Updater.onResume(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Updater.onPause(this)
     }
 
     private fun titleOf(): String = when (page) {
@@ -62,6 +80,8 @@ class SettingsActivity : Activity() {
         "drawer" -> "App drawer"
         "misc" -> "Miscellaneous"
         "hidden" -> "Hidden & Protected apps"
+        "updates" -> "Updates"
+        "about" -> "About"
         else -> "Home settings"
     }
 
@@ -122,9 +142,11 @@ class SettingsActivity : Activity() {
                 val sb = ins.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 insetTop = sb.top
                 insetBottom = sb.bottom
+                imeBottom = ins.getInsets(WindowInsets.Type.ime()).bottom
             } else {
                 insetTop = ins.stableInsetTop
                 insetBottom = ins.stableInsetBottom
+                imeBottom = ins.systemWindowInsetBottom
             }
             applyInsets()
             ins
@@ -145,7 +167,7 @@ class SettingsActivity : Activity() {
         back.requestLayout()
         (small.layoutParams as FrameLayout.LayoutParams).topMargin = insetTop + dpi(11f)
         small.requestLayout()
-        body.setPadding(0, 0, 0, insetBottom + dpi(24f))
+        body.setPadding(0, 0, 0, maxOf(insetBottom, imeBottom) + dpi(24f))
     }
 
     private fun render() {
@@ -158,6 +180,8 @@ class SettingsActivity : Activity() {
             "drawer" -> drawerPage()
             "misc" -> miscPage()
             "hidden" -> hiddenPage()
+            "updates" -> updatesPage()
+            "about" -> aboutPage()
             else -> rootPage()
         }
     }
@@ -166,7 +190,7 @@ class SettingsActivity : Activity() {
         body.addView(v, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
-    private fun section(label: String, first: Boolean = false) {
+    private fun section(label: String, first: Boolean = false): TextView {
         val t = TextView(this)
         t.text = label
         t.textSize = 14f
@@ -174,6 +198,7 @@ class SettingsActivity : Activity() {
         t.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         t.setPadding(dpi(25f), dpi(if (first) 40f else 30f), dpi(25f), dpi(6f))
         add(t)
+        return t
     }
 
     private fun texts(title: String, summary: String?): LinearLayout {
@@ -326,7 +351,9 @@ class SettingsActivity : Activity() {
             arrayOf("Home screen", "Set Google now panel and more", "home", R.drawable.ic_home),
             arrayOf("Gestures settings", "Configure shake gesture settings", "gestures", R.drawable.ic_touch),
             arrayOf("App drawer", "Customize your app drawer", "drawer", R.drawable.ic_apps),
-            arrayOf("Miscellaneous", "Other options", "misc", R.drawable.ic_code)
+            arrayOf("Miscellaneous", "Other options", "misc", R.drawable.ic_code),
+            arrayOf("Updates", "Check for a new version", "updates", R.drawable.ic_update),
+            arrayOf("About", "Version, features and links", "about", R.drawable.ic_about)
         )
         for (c in cards) {
             val card = LinearLayout(this)
@@ -501,11 +528,31 @@ class SettingsActivity : Activity() {
     }
 
     private fun hiddenPage() {
-        val sp = View(this)
-        body.addView(sp, LinearLayout.LayoutParams(MATCH, dpi(12f)))
+        val hidden = HashSet(Prefs.strSet("hidden"))
+        val locked = HashSet(Prefs.strSet("locked"))
+        val pin = pinned ?: (hidden + locked).also { pinned = it }
+        body.isFocusableInTouchMode = true
+
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.HORIZONTAL
+        box.gravity = Gravity.CENTER_VERTICAL
+        box.background = rrect(Color.WHITE, dp(24f))
+        box.setPadding(dpi(16f), 0, dpi(16f), 0)
+        box.addView(GlyphView(this, GlyphView.SEARCH, C.TEXT2), LinearLayout.LayoutParams(dpi(20f), dpi(20f)))
+        val search = EditText(this)
+        search.hint = "Search apps"
+        search.textSize = 16f
+        search.setTextColor(C.TEXT)
+        search.background = null
+        search.setSingleLine()
+        search.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        search.setPadding(dpi(12f), 0, 0, 0)
+        box.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        body.addView(box, LinearLayout.LayoutParams(MATCH, dpi(48f)).apply { setMargins(dpi(16f), dpi(16f), dpi(16f), dpi(12f)) })
+
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
-        head.setPadding(dpi(25f), 0, dpi(17f), dpi(6f))
+        head.setPadding(dpi(25f), 0, dpi(17f), 0)
         head.addView(View(this), LinearLayout.LayoutParams(0, dpi(1f), 1f))
         for (n in listOf("Hidden", "Protected")) {
             val t = TextView(this)
@@ -516,9 +563,8 @@ class SettingsActivity : Activity() {
             head.addView(t, LinearLayout.LayoutParams(dpi(64f), WRAP).apply { leftMargin = dpi(6f) })
         }
         add(head)
-        val hidden = HashSet(Prefs.strSet("hidden"))
-        val locked = HashSet(Prefs.strSet("locked"))
-        for (a in Model.apps) {
+
+        fun appRow(a: AppInfo): View {
             val key = a.cn.flattenToString()
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
@@ -553,6 +599,165 @@ class SettingsActivity : Activity() {
             row.addView(s1, LinearLayout.LayoutParams(dpi(57f), dpi(28f)).apply { leftMargin = dpi(10f) })
             row.addView(s2, LinearLayout.LayoutParams(dpi(57f), dpi(28f)).apply { leftMargin = dpi(13f) })
             add(row)
+            return row
         }
+
+        val (top, rest) = Model.apps.partition { it.cn.flattenToString() in pin }
+        val groups = listOf("Hidden & protected" to top, "All apps" to rest)
+            .filter { it.second.isNotEmpty() }
+            .map { (label, apps) -> section(label) to apps.map { it.label to appRow(it) } }
+        val none = TextView(this)
+        none.text = "No apps found"
+        none.textSize = 16f
+        none.gravity = Gravity.CENTER
+        none.setTextColor(C.TEXT2)
+        none.setPadding(0, dpi(32f), 0, 0)
+        add(none)
+
+        fun filter(q: String) {
+            var total = 0
+            for ((title, rows) in groups) {
+                var count = 0
+                for ((label, row) in rows) {
+                    val match = label.contains(q.trim(), true)
+                    row.visibility = if (match) View.VISIBLE else View.GONE
+                    if (match) count++
+                }
+                title.visibility = if (count > 0) View.VISIBLE else View.GONE
+                total += count
+            }
+            none.visibility = if (total == 0) View.VISIBLE else View.GONE
+        }
+
+        search.setText(query)
+        filter(query)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString() ?: ""
+                filter(query)
+            }
+        })
+        search.setOnEditorActionListener { v, _, _ ->
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
+            body.requestFocus()
+            true
+        }
+        search.setOnFocusChangeListener { _, focused ->
+            if (focused) scroll.postDelayed({ scroll.smoothScrollTo(0, body.top + box.top - toolbar.height - dpi(8f)) }, 250)
+        }
+        body.requestFocus()
+        scroll.post { body.minimumHeight = scroll.height - toolbar.height }
+    }
+
+    private fun paragraph(value: String) {
+        val t = TextView(this)
+        t.text = value
+        t.textSize = 14f
+        t.setTextColor(C.TEXT2)
+        t.setLineSpacing(dp(3f), 1f)
+        t.setPadding(dpi(25f), dpi(6f), dpi(25f), dpi(6f))
+        add(t)
+    }
+
+    private fun infoRow(title: String, summary: String) {
+        val row = baseRow()
+        row.addView(texts(title, summary), LinearLayout.LayoutParams(0, WRAP, 1f))
+        add(row)
+    }
+
+    private fun button(label: String, filled: Boolean, onClick: () -> Unit) {
+        val t = TextView(this)
+        t.text = label
+        t.textSize = 16f
+        t.gravity = Gravity.CENTER
+        t.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        t.setTextColor(if (filled) Color.WHITE else C.TEXT)
+        t.background = rippleOn(rrect(if (filled) C.RED else C.TOP, dp(24f)), rrect(Color.BLACK, dp(24f)))
+        t.setOnClickListener { onClick() }
+        body.addView(t, LinearLayout.LayoutParams(MATCH, dpi(48f)).apply { setMargins(dpi(25f), dpi(10f), dpi(25f), 0) })
+    }
+
+    private fun link(title: String, summary: String, url: String) {
+        clickRow(title, summary) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: Exception) {
+                Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun checkUpdate() {
+        updateStatus = "Checking\u2026"
+        render()
+        Updater.check { error ->
+            updateStatus = error ?: if (Updater.available(this) == null) "You are up to date" else "Update available"
+            if (!isDestroyed) render()
+        }
+    }
+
+    private fun updatesPage() {
+        section("Installed", true)
+        val last = Updater.lastChecked()
+        val status = updateStatus ?: if (last == 0L) "Tap to check for updates"
+        else "Last checked " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last))
+        clickRow("FTL Launcher v" + Updater.versionName(this), status) { checkUpdate() }
+        switchRow("Check weekly", "Show a prompt when a new version is out", "auto_update")
+        val r = Updater.available(this) ?: return
+        section("Update available")
+        paragraph(Updater.info(this, r))
+        section("Changelog")
+        paragraph(r.notes.ifEmpty { "No changelog." })
+        button("Update", true) { Updater.install(this, r) }
+        if (Updater.skipped(r.version)) {
+            paragraph("Reminders are off for v" + r.version + ".")
+        } else {
+            button("Never remind", false) {
+                Updater.skip(r.version)
+                render()
+            }
+        }
+    }
+
+    private fun aboutPage() {
+        val icon = ImageView(this)
+        icon.setImageResource(R.mipmap.ic_launcher)
+        body.addView(icon, LinearLayout.LayoutParams(dpi(88f), dpi(88f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dpi(32f)
+        })
+        val name = TextView(this)
+        name.text = "FTL Launcher"
+        name.textSize = 24f
+        name.gravity = Gravity.CENTER
+        name.setTextColor(C.TEXT)
+        name.setPadding(0, dpi(12f), 0, 0)
+        add(name)
+        val version = TextView(this)
+        version.text = "Version " + Updater.versionName(this)
+        version.textSize = 14f
+        version.gravity = Gravity.CENTER
+        version.setTextColor(C.TEXT2)
+        add(version)
+
+        section("About")
+        paragraph("A fast, lightweight Android launcher modeled on SparkOS 13.9 Launcher. No AndroidX. No bloat. A smooth home screen that feels native.")
+        section("Features")
+        infoRow("Home screen", "Free icon and widget placement, folders, page dots, dock, wallpaper effects, layout lock")
+        infoRow("App drawer", "Spring motion, search, custom grid, fast scroll, hidden and protected apps")
+        infoRow("Quickspace", "At A Glance greeting and date, wellness messages, now playing")
+        infoRow("Icons", "Icon packs, themed icons, notification dots, size and label controls")
+        infoRow("Gestures", "Double tap to sleep, shake actions, shake to reorganize")
+        section("Links")
+        link("Developer", "BlazeFTL", "https://github.com/BlazeFTL")
+        link("Source code", "github.com/BlazeFTL/FTL-Launcher", REPO_URL)
+        link("Releases", "Download APKs and read changelogs", "$REPO_URL/releases")
+        section("Details")
+        infoRow("Package", packageName)
+        infoRow("Requires", "Android 8.0 (API 26) or newer")
+        section("Disclaimer")
+        paragraph("FTL Launcher is an independent project. It is not affiliated with or endorsed by SparkOS or the authors of Spark Launcher. All names belong to their respective owners.")
     }
 }
