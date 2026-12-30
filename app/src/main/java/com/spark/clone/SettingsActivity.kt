@@ -531,13 +531,14 @@ class SettingsActivity : Activity() {
         val hidden = HashSet(Prefs.strSet("hidden"))
         val locked = HashSet(Prefs.strSet("locked"))
         val pin = pinned ?: (hidden + locked).also { pinned = it }
-        body.isFocusableInTouchMode = true
+        toolbar.isFocusableInTouchMode = true
+        toolbar.requestFocus()
 
         val box = LinearLayout(this)
         box.orientation = LinearLayout.HORIZONTAL
         box.gravity = Gravity.CENTER_VERTICAL
         box.background = rrect(Color.WHITE, dp(24f))
-        box.setPadding(dpi(16f), 0, dpi(16f), 0)
+        box.setPadding(dpi(16f), 0, dpi(8f), 0)
         box.addView(GlyphView(this, GlyphView.SEARCH, C.TEXT2), LinearLayout.LayoutParams(dpi(20f), dpi(20f)))
         val search = EditText(this)
         search.hint = "Search apps"
@@ -548,6 +549,14 @@ class SettingsActivity : Activity() {
         search.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         search.setPadding(dpi(12f), 0, 0, 0)
         box.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        val clear = FrameLayout(this)
+        clear.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1F000000), null, rrect(Color.BLACK, dp(18f))
+        )
+        clear.contentDescription = "Clear search"
+        clear.addView(GlyphView(this, GlyphView.CLOSE, C.TEXT2), FrameLayout.LayoutParams(dpi(20f), dpi(20f), Gravity.CENTER))
+        clear.setOnClickListener { search.text.clear() }
+        box.addView(clear, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
         body.addView(box, LinearLayout.LayoutParams(MATCH, dpi(48f)).apply { setMargins(dpi(16f), dpi(16f), dpi(16f), dpi(12f)) })
 
         val head = LinearLayout(this)
@@ -631,23 +640,24 @@ class SettingsActivity : Activity() {
 
         search.setText(query)
         filter(query)
+        clear.visibility = if (query.isEmpty()) View.INVISIBLE else View.VISIBLE
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString() ?: ""
+                clear.visibility = if (query.isEmpty()) View.INVISIBLE else View.VISIBLE
                 filter(query)
             }
         })
         search.setOnEditorActionListener { v, _, _ ->
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
-            body.requestFocus()
+            toolbar.requestFocus()
             true
         }
         search.setOnFocusChangeListener { _, focused ->
             if (focused) scroll.postDelayed({ scroll.smoothScrollTo(0, body.top + box.top - toolbar.height - dpi(8f)) }, 250)
         }
-        body.requestFocus()
         scroll.post { body.minimumHeight = scroll.height - toolbar.height }
     }
 
