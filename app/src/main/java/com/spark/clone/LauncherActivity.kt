@@ -1067,6 +1067,7 @@ class LauncherActivity : Activity() {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
         card.tag = "folder"
+        card.isClickable = true
         card.background = rrect(C.CARD, dp(28f))
         card.elevation = dp(10f)
         card.setPadding(dpi(8f), dpi(22f), dpi(8f), 0)
@@ -1101,7 +1102,14 @@ class LauncherActivity : Activity() {
 
         val title = EditText(this)
         title.setText(folder.title)
-        title.hint = "Edit Name"
+        title.hint = if (folder.title.isEmpty()) "Edit Name" else null
+        title.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                title.hint = if (s.isNullOrEmpty()) "Edit Name" else null
+            }
+        })
         title.setHintTextColor(0x99362F2E.toInt())
         title.gravity = Gravity.CENTER
         title.textSize = 16f
@@ -1109,7 +1117,7 @@ class LauncherActivity : Activity() {
         title.setTextColor(C.TEXT)
         title.background = null
         title.setSingleLine()
-        title.setPadding(dpi(32f), dpi(3f), dpi(32f), 0)
+        title.setPadding(dpi(8f), dpi(11f), dpi(8f), dpi(8f))
         title.imeOptions = EditorInfo.IME_ACTION_DONE
         title.setOnEditorActionListener { _, _, _ ->
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
@@ -1117,7 +1125,10 @@ class LauncherActivity : Activity() {
             true
         }
         val header = FrameLayout(this)
-        header.addView(title, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val titleLp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        titleLp.leftMargin = dpi(if (kids.size == 2) 12f else 24f)
+        titleLp.rightMargin = dpi(24f)
+        header.addView(title, titleLp)
         val gear = FrameLayout(this)
         gear.background = android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x1F000000), null, rrect(Color.BLACK, dp(20f))
